@@ -459,6 +459,13 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!--  桐花社区业务模块  -->
+            <dependency>
+                <groupId>org.dromara</groupId>
+                <artifactId>ruoyi-community</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!--  api模块  -->
             <dependency>
                 <groupId>org.dromara</groupId>

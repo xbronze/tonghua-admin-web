@@ -80,6 +80,12 @@
             <artifactId>ruoyi-system</artifactId>
         </dependency>
 
+        <!-- 社区业务模块 -->
+        <dependency>
+            <groupId>org.dromara</groupId>
+            <artifactId>ruoyi-community</artifactId>
+        </dependency>
+
         <!-- 调度任务模块 -->
         <dependency>
             <groupId>org.dromara</groupId>
