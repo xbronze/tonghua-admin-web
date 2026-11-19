@@ -20,7 +20,7 @@ import java.time.LocalTime;
 public class RescheduleApply extends ThBaseEntity {
 
     /**
-     * 原时段
+     * 原课次
      */
     private Long sessionId;
 

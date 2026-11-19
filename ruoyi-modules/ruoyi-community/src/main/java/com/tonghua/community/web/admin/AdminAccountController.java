@@ -1,6 +1,7 @@
 package com.tonghua.community.web.admin;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.domain.R;
@@ -55,6 +56,32 @@ public class AdminAccountController extends BaseController {
                                          @RequestParam(required = false) String status,
                                          PageQuery pageQuery) {
         return R.ok(accountService.page(communityId, keyword, status, pageQuery));
+    }
+
+    /**
+     * 居民账号下拉选项（各业务模块选择居民时使用）。
+     *
+     * @param id      账号主键（精确查询，用于编辑回显），可为空
+     * @param keyword 姓名/手机号关键字，可为空
+     * @return 账号选项列表
+     */
+    @SaCheckPermission(value = {
+        "community:account:list", "community:limit:list", "community:appeal:list", "community:apply:list",
+        "community:booking:list", "community:checkin:list", "community:makeup:list", "community:order:list",
+        "community:refund:list", "community:payment:list", "community:coupon:list", "community:coupon-template:list",
+        "community:recharge:list", "community:groupbuy-order:list", "community:distributor:list",
+        "community:dist-relation:list", "community:commission:list", "community:withdraw:list",
+        "community:asset:list", "community:freeze:list", "community:flow:list", "community:monthly-usage:list",
+        "community:balance:list", "community:balance-flow:list", "community:collect-submit:list",
+        "community:msg:list", "community:msg-log:list", "community:audit-log:list"
+    }, mode = SaMode.OR)
+    @GetMapping("/options")
+    public R<List<AccountVO>> options(@RequestParam(required = false) Long id,
+                                      @RequestParam(required = false) String keyword) {
+        if (id != null) {
+            return R.ok(List.of(accountService.getDetail(id)));
+        }
+        return R.ok(accountService.page(null, keyword, "ENABLED", new PageQuery(20, 1)).getRows().stream().toList());
     }
 
     /**

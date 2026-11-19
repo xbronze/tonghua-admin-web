@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * 时段/班期课次实体 th_biz_course_session
+ * 课次实体 th_biz_course_session
  *
  * @author tonghua
  */

@@ -65,14 +65,14 @@ public class AdminCatalogBizController extends BaseController {
     }
 
     /**
-     * 取消时段。
+     * 取消课次。
      *
-     * @param id     时段主键
+     * @param id     课次主键
      * @param reason 取消原因
      * @return 操作结果
      */
     @SaCheckPermission("community:session:edit")
-    @Log(title = "取消时段", businessType = BusinessType.UPDATE)
+    @Log(title = "取消课次", businessType = BusinessType.UPDATE)
     @PutMapping("/session/{id}/cancel")
     public R<Void> cancelSession(@PathVariable Long id, @RequestParam(required = false) String reason) {
         catalogBizService.cancelSession(id, reason);

@@ -22,7 +22,7 @@ import com.tonghua.community.module.catalog.api.dto.CourseSessionVO;
 import com.tonghua.community.module.catalog.service.CourseSessionService;
 
 /**
- * 后台时段/班期课次管理。
+ * 后台课次管理。
  *
  * @author tonghua
  */
@@ -35,7 +35,7 @@ public class AdminCourseSessionController extends BaseController {
     private final CourseSessionService service;
 
     /**
-     * 分页查询时段/班期课次。
+     * 分页查询课次。
      *
      * @param req       查询条件
      * @param pageQuery 分页参数
@@ -48,7 +48,7 @@ public class AdminCourseSessionController extends BaseController {
     }
 
     /**
-     * 查询时段/班期课次详情。
+     * 查询课次详情。
      *
      * @param id 主键
      * @return 详情
@@ -60,26 +60,26 @@ public class AdminCourseSessionController extends BaseController {
     }
 
     /**
-     * 新增时段/班期课次。
+     * 新增课次。
      *
      * @param req 请求参数
      * @return 新增主键
      */
     @SaCheckPermission("community:session:add")
-    @Log(title = "时段/班期课次", businessType = BusinessType.INSERT)
+    @Log(title = "课次", businessType = BusinessType.INSERT)
     @PostMapping
     public R<Long> add(@Validated @RequestBody CourseSessionReq req) {
         return R.ok(service.create(req));
     }
 
     /**
-     * 修改时段/班期课次。
+     * 修改课次。
      *
      * @param req 请求参数
      * @return 操作结果
      */
     @SaCheckPermission("community:session:edit")
-    @Log(title = "时段/班期课次", businessType = BusinessType.UPDATE)
+    @Log(title = "课次", businessType = BusinessType.UPDATE)
     @PutMapping
     public R<Void> edit(@Validated @RequestBody CourseSessionReq req) {
         service.update(req);
@@ -87,13 +87,13 @@ public class AdminCourseSessionController extends BaseController {
     }
 
     /**
-     * 删除时段/班期课次。
+     * 删除课次。
      *
      * @param id 主键
      * @return 操作结果
      */
     @SaCheckPermission("community:session:remove")
-    @Log(title = "时段/班期课次", businessType = BusinessType.DELETE)
+    @Log(title = "课次", businessType = BusinessType.DELETE)
     @DeleteMapping("/{id}")
     public R<Void> remove(@PathVariable Long id) {
         service.delete(id);
