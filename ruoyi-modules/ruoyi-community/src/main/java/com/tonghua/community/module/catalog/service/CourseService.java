@@ -5,6 +5,8 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import com.tonghua.community.module.catalog.api.dto.CourseReq;
 import com.tonghua.community.module.catalog.api.dto.CourseVO;
 
+import java.util.Set;
+
 /**
  * 课程服务。
  *
@@ -50,5 +52,16 @@ public interface CourseService {
      * @param id 主键
      */
     void delete(Long id);
+
+    /**
+     * 查询课程配置的可用卡种商品 ID 集合。
+     *
+     * <p>优先读取结构化关联表 th_course_card；关联表为空时回退解析
+     * {@code Course.cardTypes} CSV 字段，兼容尚未回填的存量数据。</p>
+     *
+     * @param courseId 课程 ID
+     * @return 卡种商品 ID 集合（课程不存在抛异常）
+     */
+    Set<Long> listCardProductIds(Long courseId);
 
 }

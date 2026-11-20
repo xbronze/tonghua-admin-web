@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.account.api.dto.ChangeApplyReq;
 import com.tonghua.community.module.account.api.dto.ChangeApplyVO;
 import com.tonghua.community.module.account.api.dto.CommunityVO;
@@ -28,7 +29,6 @@ import java.util.List;
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
@@ -56,22 +56,21 @@ public class UserCommunityController extends BaseController {
      */
     @PostMapping("/change-apply")
     public R<Long> submitChangeApply(@Validated @RequestBody ChangeApplyReq req) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(changeApplyService.submit(req));
     }
 
     /**
      * 查询我的社区变更申请。
      *
-     * @param accountId 账号
      * @param status    状态，可为空
      * @param pageQuery 分页参数
      * @return 申请分页结果
      */
     @GetMapping("/change-apply/my")
-    public R<PageResult<ChangeApplyVO>> myChangeApply(@RequestParam Long accountId,
-                                                      @RequestParam(required = false) String status,
+    public R<PageResult<ChangeApplyVO>> myChangeApply(@RequestParam(required = false) String status,
                                                       PageQuery pageQuery) {
-        return R.ok(changeApplyService.page(accountId, status, pageQuery));
+        return R.ok(changeApplyService.page(ResidentLoginHelper.requireAccountId(), status, pageQuery));
     }
 
 }

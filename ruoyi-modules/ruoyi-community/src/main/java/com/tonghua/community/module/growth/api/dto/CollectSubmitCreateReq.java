@@ -26,7 +26,9 @@ public class CollectSubmitCreateReq implements Serializable {
     /**
      * 提交人
      */
-    @NotNull(message = "提交人不能为空")
+    /**
+     * 提交人（由登录态注入，前端无需传入）
+     */
     private Long accountId;
 
     /**

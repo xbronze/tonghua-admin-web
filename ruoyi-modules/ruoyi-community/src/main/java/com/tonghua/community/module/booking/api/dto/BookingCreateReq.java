@@ -18,9 +18,8 @@ public class BookingCreateReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 账号
+     * 账号（由登录态注入，前端无需传入）
      */
-    @NotNull(message = "账号不能为空")
     private Long accountId;
 
     /**

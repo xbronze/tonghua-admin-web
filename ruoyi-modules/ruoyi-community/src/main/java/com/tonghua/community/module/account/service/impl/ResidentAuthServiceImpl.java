@@ -1,0 +1,321 @@
+package com.tonghua.community.module.account.service.impl;
+
+import cn.hutool.crypto.digest.BCrypt;
+import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
+import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.utils.StringUtils;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
+import com.tonghua.community.module.account.api.dto.AccountSelfRegisterReq;
+import com.tonghua.community.module.account.api.dto.ResidentLoginReq;
+import com.tonghua.community.module.account.api.dto.ResidentPasswordUpdateReq;
+import com.tonghua.community.module.account.api.dto.ResidentProfileUpdateReq;
+import com.tonghua.community.module.account.api.dto.ResidentRegisterReq;
+import com.tonghua.community.module.account.api.dto.WxLoginReq;
+import com.tonghua.community.module.account.api.dto.WxRegisterReq;
+import com.tonghua.community.module.account.api.vo.ResidentLoginVO;
+import com.tonghua.community.module.account.entity.Account;
+import com.tonghua.community.module.account.entity.Community;
+import com.tonghua.community.module.account.mapper.AccountMapper;
+import com.tonghua.community.module.account.mapper.CommunityMapper;
+import com.tonghua.community.module.account.service.AccountService;
+import com.tonghua.community.module.account.service.ResidentAuthService;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+/**
+ * 小程序居民端登录服务实现。
+ *
+ * @author tonghua
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ResidentAuthServiceImpl implements ResidentAuthService {
+
+    private static final String STATUS_ENABLED = "ENABLED";
+    private static final String WX_CODE2SESSION_URL =
+        "https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code";
+
+    private final AccountMapper accountMapper;
+    private final CommunityMapper communityMapper;
+    private final AccountService accountService;
+
+    /**
+     * 小程序 appid（未配置时微信登录不可用）
+     */
+    @Value("${wx.miniapp.appid:}")
+    private String wxAppid;
+
+    /**
+     * 小程序 secret（未配置时微信登录不可用）
+     */
+    @Value("${wx.miniapp.secret:}")
+    private String wxSecret;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO loginByPassword(ResidentLoginReq req) {
+        Account account = accountMapper.selectOne(Wrappers.<Account>lambdaQuery()
+            .eq(Account::getPhone, req.getPhone())
+            .last("limit 1"));
+        if (account == null || StringUtils.isBlank(account.getPassword())
+            || !BCrypt.checkpw(req.getPassword(), account.getPassword())) {
+            throw ErrorCode.LOGIN_FAILED.exception();
+        }
+        return doLogin(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO register(ResidentRegisterReq req) {
+        if (!Boolean.TRUE.equals(req.getPrivacyConfirmed())) {
+            throw ErrorCode.PARAM_INVALID.exception();
+        }
+        AccountSelfRegisterReq registerReq = new AccountSelfRegisterReq();
+        registerReq.setPhone(req.getPhone());
+        registerReq.setPassword(req.getPassword());
+        registerReq.setRealName(req.getRealName());
+        registerReq.setCommunityId(req.getCommunityId());
+        registerReq.setPrivacyConfirmed(Boolean.TRUE);
+        accountService.selfRegister(registerReq);
+        Account account = accountMapper.selectOne(Wrappers.<Account>lambdaQuery()
+            .eq(Account::getPhone, req.getPhone())
+            .last("limit 1"));
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return doLogin(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO wxLogin(WxLoginReq req) {
+        String openid = code2Session(req.getCode()).openid();
+        Account account = findByOpenid(openid);
+        if (account == null) {
+            // 未注册：返回标记，由前端引导走 wxRegister
+            ResidentLoginVO vo = new ResidentLoginVO();
+            vo.setRegistered(false);
+            return vo;
+        }
+        return doLogin(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO wxRegister(WxRegisterReq req) {
+        if (!Boolean.TRUE.equals(req.getPrivacyConfirmed())) {
+            throw ErrorCode.PARAM_INVALID.exception();
+        }
+        String openid = code2Session(req.getCode()).openid();
+        Account existing = findByOpenid(openid);
+        if (existing != null) {
+            // 幂等：已注册则直接登录
+            return doLogin(existing);
+        }
+        AccountSelfRegisterReq registerReq = new AccountSelfRegisterReq();
+        registerReq.setOpenid(openid);
+        registerReq.setPhone(req.getPhone());
+        registerReq.setPassword(req.getPassword());
+        registerReq.setRealName(req.getRealName());
+        registerReq.setCommunityId(req.getCommunityId());
+        registerReq.setPrivacyConfirmed(Boolean.TRUE);
+        accountService.selfRegister(registerReq);
+        Account account = findByOpenid(openid);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return doLogin(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO bindWechat(WxLoginReq req) {
+        Long accountId = ResidentLoginHelper.requireAccountId();
+        WxSession session = code2Session(req.getCode());
+        Account other = findByOpenid(session.openid());
+        if (other != null && !other.getId().equals(accountId)) {
+            throw ErrorCode.OPENID_EXISTS.exception();
+        }
+        Account update = new Account();
+        update.setId(accountId);
+        update.setOpenid(session.openid());
+        update.setUnionid(session.unionid());
+        accountMapper.updateById(update);
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return buildVo(account);
+    }
+
+    @Override
+    public ResidentLoginVO current() {
+        Long accountId = ResidentLoginHelper.requireAccountId();
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return buildVo(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO updateProfile(ResidentProfileUpdateReq req) {
+        Long accountId = ResidentLoginHelper.requireAccountId();
+        Account update = new Account();
+        update.setId(accountId);
+        update.setRealName(req.getRealName().trim());
+        accountMapper.updateById(update);
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return buildVo(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changePassword(ResidentPasswordUpdateReq req) {
+        Long accountId = ResidentLoginHelper.requireAccountId();
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        if (StringUtils.isBlank(account.getPassword())
+            || !BCrypt.checkpw(req.getOldPassword(), account.getPassword())) {
+            throw ErrorCode.PASSWORD_INCORRECT.exception();
+        }
+        Account update = new Account();
+        update.setId(accountId);
+        update.setPassword(BCrypt.hashpw(req.getNewPassword(), BCrypt.gensalt()));
+        accountMapper.updateById(update);
+    }
+
+    @Override
+    public void logout() {
+        ResidentLoginHelper.logout();
+    }
+
+    /**
+     * 校验账号状态、记录登录时间并建立登录态。
+     *
+     * @param account 账号
+     * @return 登录结果
+     */
+    private ResidentLoginVO doLogin(Account account) {
+        if (!STATUS_ENABLED.equals(account.getStatus())) {
+            throw ErrorCode.ACCOUNT_DISABLED.exception();
+        }
+        Account update = new Account();
+        update.setId(account.getId());
+        update.setLastLoginAt(LocalDateTime.now());
+        accountMapper.updateById(update);
+        ResidentLoginHelper.login(account.getId(), account.getPhone());
+        ResidentLoginVO vo = buildVo(account);
+        vo.setAccessToken(StpUtil.getTokenValue());
+        vo.setExpireIn(StpUtil.getTokenTimeout());
+        return vo;
+    }
+
+    /**
+     * 构造账号信息。
+     *
+     * @param account 账号
+     * @return 账号信息
+     */
+    private ResidentLoginVO buildVo(Account account) {
+        ResidentLoginVO vo = new ResidentLoginVO();
+        vo.setRegistered(true);
+        vo.setAccountId(account.getId());
+        vo.setPhone(account.getPhone());
+        vo.setRealName(account.getRealName());
+        vo.setCommunityId(account.getCommunityId());
+        vo.setStatus(account.getStatus());
+        vo.setWechatBound(StringUtils.isNotBlank(account.getOpenid())
+            && !account.getOpenid().startsWith("MANUAL-"));
+        if (account.getCommunityId() != null) {
+            Community community = communityMapper.selectById(account.getCommunityId());
+            if (community != null) {
+                vo.setCommunityName(community.getName());
+            }
+        }
+        return vo;
+    }
+
+    /**
+     * 按 openid 查询居民账号。
+     *
+     * @param openid 微信 openid
+     * @return 账号，不存在返回 null
+     */
+    private Account findByOpenid(String openid) {
+        return accountMapper.selectOne(Wrappers.<Account>lambdaQuery()
+            .eq(Account::getOpenid, openid)
+            .last("limit 1"));
+    }
+
+    /**
+     * 调用微信 jscode2session 用 code 换取微信身份。
+     *
+     * @param code wx.login 返回的一次性 code
+     * @return 微信身份（openid 必填，unionid 可能为空）
+     */
+    private WxSession code2Session(String code) {
+        if (StringUtils.isBlank(wxAppid) || StringUtils.isBlank(wxSecret)) {
+            throw ErrorCode.WX_LOGIN_NOT_CONFIGURED.exception();
+        }
+        String url = String.format(WX_CODE2SESSION_URL, wxAppid, wxSecret,
+            URLEncoder.encode(code, StandardCharsets.UTF_8));
+        try {
+            HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .GET()
+                .timeout(Duration.ofSeconds(5))
+                .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            JSONObject json = JSONUtil.parseObj(response.body());
+            Integer errcode = json.getInt("errcode");
+            String openid = json.getStr("openid");
+            if ((errcode != null && errcode != 0) || StringUtils.isBlank(openid)) {
+                log.warn("微信 jscode2session 返回异常: {}", response.body());
+                throw ErrorCode.WX_CODE_INVALID.exception();
+            }
+            return new WxSession(openid, json.getStr("unionid"));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw ErrorCode.WX_CODE_INVALID.exception();
+        } catch (IOException e) {
+            log.error("微信 jscode2session 请求失败", e);
+            throw ErrorCode.WX_CODE_INVALID.exception();
+        }
+    }
+
+    /**
+     * 微信身份信息。
+     *
+     * @param openid  微信 openid
+     * @param unionid 微信 unionid（可能为空）
+     */
+    private record WxSession(String openid, String unionid) {
+    }
+
+}

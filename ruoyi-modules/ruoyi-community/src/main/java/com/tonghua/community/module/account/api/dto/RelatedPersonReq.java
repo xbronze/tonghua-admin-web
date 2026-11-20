@@ -32,7 +32,9 @@ public class RelatedPersonReq implements Serializable {
     /**
      * 所属账号（待微信登录接入后由登录上下文获取）
      */
-    @NotNull(message = "账号不能为空")
+    /**
+     * 账号（由登录态注入，前端无需传入）
+     */
     private Long accountId;
 
     /**

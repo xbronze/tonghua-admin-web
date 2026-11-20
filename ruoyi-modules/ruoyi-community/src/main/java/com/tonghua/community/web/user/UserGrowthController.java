@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.growth.api.dto.CollectActivityReq;
 import com.tonghua.community.module.growth.api.dto.CollectActivityVO;
 import com.tonghua.community.module.growth.api.dto.CollectSubmitCreateReq;
@@ -27,7 +28,6 @@ import com.tonghua.community.module.growth.service.GrowthBizService;
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
@@ -58,6 +58,7 @@ public class UserGrowthController extends BaseController {
      */
     @PostMapping("/collect/submit")
     public R<Long> submit(@Validated @RequestBody CollectSubmitCreateReq req) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(growthBizService.submitCollect(req));
     }
 
@@ -69,10 +70,9 @@ public class UserGrowthController extends BaseController {
      * @return 提交分页结果
      */
     @GetMapping("/collect/my")
-    public R<PageResult<CollectSubmitVO>> my(@RequestParam Long accountId,
-                                             CollectSubmitReq req,
+    public R<PageResult<CollectSubmitVO>> my(CollectSubmitReq req,
                                              PageQuery pageQuery) {
-        req.setAccountId(accountId);
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(collectSubmitService.page(req, pageQuery));
     }
 

@@ -82,6 +82,11 @@ public class AstAccountVO implements Serializable {
     private Integer dailyLimit;
 
     /**
+     * 当日已占次数（仅按课次日期查询可用卡时填充，非持久化字段）
+     */
+    private Integer todayUsedQty;
+
+    /**
      * 来源订单号
      */
     private String sourceOrderNo;

@@ -2,6 +2,7 @@ package com.tonghua.community.module.booking.service;
 
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import com.tonghua.community.module.asset.api.dto.AstAccountVO;
 import com.tonghua.community.module.booking.api.dto.BookingCreateReq;
 import com.tonghua.community.module.booking.api.dto.BookingVO;
 import com.tonghua.community.module.booking.api.dto.CheckinReq;
@@ -24,6 +25,20 @@ public interface BookingBizService {
      * @return 预约主键
      */
     Long create(BookingCreateReq req);
+
+    /**
+     * 查询账号在指定课程（及课次）下可用的权益卡列表。
+     *
+     * <p>过滤条件：归属当前账号、状态生效、剩余次数大于 0、未过期、
+     * 卡种商品在课程配置的可用卡范围内；月卡还会按课次日期校验每日上限。
+     * 公益课返回空列表。</p>
+     *
+     * @param accountId 账号
+     * @param courseId  课程
+     * @param sessionId 课次（可选，用于月卡每日上限判断）
+     * @return 可用权益卡列表
+     */
+    List<AstAccountVO> listUsableAssets(Long accountId, Long courseId, Long sessionId);
 
     /**
      * 取消预约。
@@ -83,5 +98,15 @@ public interface BookingBizService {
      * @param auditorId 审核人
      */
     void auditMakeup(MakeupAuditReq req, Long auditorId);
+
+    /**
+     * 扫描已结束的课次，将未签到的有效预约标记为旷课（NO_SHOW）并结算权益。
+     *
+     * <p>幂等可重复执行：仅处理状态为 BOOKED 且未签到的预约，结算冻结额度（frozen→used，不退回），
+     * 月卡每日额度保持已占用；同时将课次状态置为 FINISHED 避免重复扫描。供定时任务调用。</p>
+     *
+     * @return 本次标记为旷课的预约数量
+     */
+    int markNoShowForEndedSessions();
 
 }

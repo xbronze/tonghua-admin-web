@@ -14,9 +14,13 @@ import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.catalog.api.dto.CourseReq;
 import com.tonghua.community.module.catalog.api.dto.CourseVO;
 import com.tonghua.community.module.catalog.entity.Course;
+import com.tonghua.community.module.catalog.entity.CourseCard;
+import com.tonghua.community.module.catalog.mapper.CourseCardMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
 import com.tonghua.community.module.catalog.service.CourseService;
 
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -37,6 +41,7 @@ public class CourseServiceImpl implements CourseService {
         STATUS_DRAFT, STATUS_PUBLISHED, STATUS_OFFLINE);
 
     private final CourseMapper mapper;
+    private final CourseCardMapper courseCardMapper;
 
     @Override
     public PageResult<CourseVO> page(CourseReq req, PageQuery pageQuery) {
@@ -70,6 +75,7 @@ public class CourseServiceImpl implements CourseService {
         entity.setId(null);
         normalize(entity);
         mapper.insert(entity);
+        syncCards(entity.getId(), entity.getCardTypes());
         return entity.getId();
     }
 
@@ -84,6 +90,7 @@ public class CourseServiceImpl implements CourseService {
         entity.setId(req.getId());
         normalize(entity);
         mapper.updateById(entity);
+        syncCards(req.getId(), entity.getCardTypes());
     }
 
     @Override
@@ -94,6 +101,66 @@ public class CourseServiceImpl implements CourseService {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
         mapper.deleteById(id);
+    }
+
+    @Override
+    public Set<Long> listCardProductIds(Long courseId) {
+        List<CourseCard> rows = courseCardMapper.selectList(
+            Wrappers.<CourseCard>lambdaQuery().eq(CourseCard::getCourseId, courseId));
+        if (!rows.isEmpty()) {
+            Set<Long> ids = new LinkedHashSet<>();
+            for (CourseCard row : rows) {
+                ids.add(row.getProductId());
+            }
+            return ids;
+        }
+        // 兜底：兼容尚未回填关联表的存量数据，解析 Course.card_types CSV
+        Course course = mapper.selectById(courseId);
+        if (course == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return parseCsvIds(course.getCardTypes());
+    }
+
+    /**
+     * 重建课程与卡种商品的关联（先物理删除再插入，避免软删与唯一键冲突）。
+     *
+     * @param courseId      课程 ID
+     * @param cardTypesCsv  卡种商品 ID CSV
+     */
+    private void syncCards(Long courseId, String cardTypesCsv) {
+        courseCardMapper.deleteByCourseId(courseId);
+        for (Long productId : parseCsvIds(cardTypesCsv)) {
+            CourseCard relation = new CourseCard();
+            relation.setCourseId(courseId);
+            relation.setProductId(productId);
+            courseCardMapper.insert(relation);
+        }
+    }
+
+    /**
+     * 解析逗号分隔的 ID 字符串，忽略空值与非法值，保持顺序去重。
+     *
+     * @param csv CSV 字符串
+     * @return ID 集合
+     */
+    private static Set<Long> parseCsvIds(String csv) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (StringUtils.isBlank(csv)) {
+            return ids;
+        }
+        for (String token : csv.split(",")) {
+            String t = token.trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            try {
+                ids.add(Long.valueOf(t));
+            } catch (NumberFormatException ignore) {
+                // 忽略非法片段
+            }
+        }
+        return ids;
     }
 
     /**

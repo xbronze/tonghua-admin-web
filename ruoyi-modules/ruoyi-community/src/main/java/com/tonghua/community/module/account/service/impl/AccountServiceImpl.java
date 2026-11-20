@@ -140,7 +140,8 @@ public class AccountServiceImpl implements AccountService {
         }
 
         Account entity = new Account();
-        entity.setOpenid(req.getOpenid());
+        // 手机号注册无微信身份时写入占位 openid，保持唯一索引可用
+        entity.setOpenid(StringUtils.isNotBlank(req.getOpenid()) ? req.getOpenid() : buildManualOpenid());
         entity.setUnionid(req.getUnionid());
         entity.setRealName(req.getRealName());
         entity.setPhone(req.getPhone());

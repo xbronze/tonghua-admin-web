@@ -1,6 +1,5 @@
 package com.tonghua.community.web.user;
 
-import cn.dev33.satoken.annotation.SaIgnore;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.web.core.BaseController;
@@ -12,8 +11,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.account.api.dto.AccountRoleVO;
 import com.tonghua.community.module.account.api.dto.AccountSelfRegisterReq;
 import com.tonghua.community.module.account.api.dto.AccountVO;
@@ -27,11 +26,10 @@ import java.util.List;
 /**
  * 小程序账号与关联上课人接口。
  *
- * <p>微信登录尚未接入，暂以路径/参数中的 accountId 标识当前用户。</p>
+ * <p>需登录，身份取自居民 token；路径/请求体中的 accountId 仅做一致性校验。</p>
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
@@ -60,7 +58,7 @@ public class UserAccountController extends BaseController {
      */
     @GetMapping("/{accountId}")
     public R<AccountVO> getInfo(@PathVariable Long accountId) {
-        return R.ok(accountService.getDetail(accountId));
+        return R.ok(accountService.getDetail(ResidentLoginHelper.resolveAccountId(accountId)));
     }
 
     /**
@@ -71,7 +69,7 @@ public class UserAccountController extends BaseController {
      */
     @GetMapping("/{accountId}/roles")
     public R<List<AccountRoleVO>> roles(@PathVariable Long accountId) {
-        return R.ok(accountService.listRoles(accountId));
+        return R.ok(accountService.listRoles(ResidentLoginHelper.resolveAccountId(accountId)));
     }
 
     /**
@@ -82,7 +80,7 @@ public class UserAccountController extends BaseController {
      */
     @GetMapping("/{accountId}/related-person")
     public R<List<RelatedPersonVO>> relatedPersonList(@PathVariable Long accountId) {
-        return R.ok(relatedPersonService.listByAccount(accountId));
+        return R.ok(relatedPersonService.listByAccount(ResidentLoginHelper.resolveAccountId(accountId)));
     }
 
     /**
@@ -93,6 +91,7 @@ public class UserAccountController extends BaseController {
      */
     @PostMapping("/related-person")
     public R<Long> addRelatedPerson(@Validated @RequestBody RelatedPersonReq req) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(relatedPersonService.create(req));
     }
 
@@ -104,6 +103,7 @@ public class UserAccountController extends BaseController {
      */
     @PutMapping("/related-person")
     public R<Void> editRelatedPerson(@Validated @RequestBody RelatedPersonReq req) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         relatedPersonService.update(req);
         return R.ok();
     }
@@ -111,13 +111,12 @@ public class UserAccountController extends BaseController {
     /**
      * 删除关联上课人。
      *
-     * @param id        关联人主键
-     * @param accountId 账号
+     * @param id 关联人主键
      * @return 操作结果
      */
     @DeleteMapping("/related-person/{id}")
-    public R<Void> removeRelatedPerson(@PathVariable Long id, @RequestParam Long accountId) {
-        relatedPersonService.delete(id, accountId);
+    public R<Void> removeRelatedPerson(@PathVariable Long id) {
+        relatedPersonService.delete(id, ResidentLoginHelper.requireAccountId());
         return R.ok();
     }
 

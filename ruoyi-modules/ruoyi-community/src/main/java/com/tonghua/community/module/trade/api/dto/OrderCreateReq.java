@@ -19,9 +19,8 @@ public class OrderCreateReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 下单账号
+     * 下单账号（由登录态注入，前端无需传入）
      */
-    @NotNull(message = "下单账号不能为空")
     private Long accountId;
 
     /**

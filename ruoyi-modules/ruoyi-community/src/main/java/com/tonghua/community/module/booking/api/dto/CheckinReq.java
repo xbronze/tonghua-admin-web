@@ -1,5 +1,6 @@
 package com.tonghua.community.module.booking.api.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -18,10 +19,14 @@ public class CheckinReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 预约
+     * 预约（与核销码二选一，优先使用）
      */
-    @NotNull(message = "预约不能为空")
     private Long bookingId;
+
+    /**
+     * 核销码（扫码或手动输入，bookingId 为空时使用）
+     */
+    private String checkinCode;
 
     /**
      * 核销人

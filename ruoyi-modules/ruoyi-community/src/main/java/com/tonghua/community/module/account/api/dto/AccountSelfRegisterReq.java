@@ -21,9 +21,8 @@ public class AccountSelfRegisterReq implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * 微信 openid（必填，唯一）
+     * 微信 openid（微信注册时必填；手机号注册可为空）
      */
-    @NotBlank(message = "openid 不能为空")
     @Size(max = 64, message = "openid 长度不能超过 {max}")
     private String openid;
 

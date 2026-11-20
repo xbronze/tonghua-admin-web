@@ -99,6 +99,11 @@ public class Booking extends ThBaseEntity {
     private LocalDateTime checkinAt;
 
     /**
+     * 核销码（到店出示，老师扫码/输码核销）
+     */
+    private String checkinCode;
+
+    /**
      * 幂等键
      */
     private String idemKey;

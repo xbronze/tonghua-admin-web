@@ -6,6 +6,7 @@ import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.dromara.common.web.core.BaseController;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +27,8 @@ import com.tonghua.community.module.trade.api.dto.OrderRefundApplyReq;
 import com.tonghua.community.module.trade.api.dto.OrderVO;
 import com.tonghua.community.module.trade.api.dto.RechargePlanReq;
 import com.tonghua.community.module.trade.api.dto.RechargePlanVO;
+import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.trade.service.AssetProductService;
 import com.tonghua.community.module.trade.service.CouponService;
 import com.tonghua.community.module.trade.service.GroupbuyActivityService;
@@ -37,12 +40,17 @@ import com.tonghua.community.module.trade.service.TradeBizService;
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/user/trade")
 public class UserTradeController extends BaseController {
+
+    /**
+     * 用户端是否开放退款申请（默认关闭），仅关闭入口，退款校验与审核逻辑保留。
+     */
+    @Value("${trade.refund.user-enabled:false}")
+    private boolean userRefundEnabled;
 
     private final TradeBizService tradeBizService;
     private final AssetProductService assetProductService;
@@ -94,48 +102,46 @@ public class UserTradeController extends BaseController {
      */
     @PostMapping("/order")
     public R<Long> createOrder(@Validated @RequestBody OrderCreateReq req) {
+        // 强制以登录账号为准，忽略请求体中的 accountId
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(tradeBizService.createOrder(req));
     }
 
     /**
      * 支付订单。
      *
-     * @param id        订单主键
-     * @param accountId 账号
+     * @param id 订单主键
      * @return 操作结果
      */
     @PostMapping("/order/{id}/pay")
-    public R<Void> payOrder(@PathVariable Long id, @RequestParam Long accountId) {
-        tradeBizService.payOrder(id, accountId);
+    public R<Void> payOrder(@PathVariable Long id) {
+        tradeBizService.payOrder(id, ResidentLoginHelper.requireAccountId());
         return R.ok();
     }
 
     /**
      * 取消订单。
      *
-     * @param id        订单主键
-     * @param accountId 账号
+     * @param id 订单主键
      * @return 操作结果
      */
     @PutMapping("/order/{id}/cancel")
-    public R<Void> cancelOrder(@PathVariable Long id, @RequestParam Long accountId) {
-        tradeBizService.cancelOrder(id, accountId);
+    public R<Void> cancelOrder(@PathVariable Long id) {
+        tradeBizService.cancelOrder(id, ResidentLoginHelper.requireAccountId());
         return R.ok();
     }
 
     /**
      * 我的订单。
      *
-     * @param accountId 账号
      * @param status    状态，可为空
      * @param pageQuery 分页参数
      * @return 订单分页结果
      */
     @GetMapping("/order/my")
-    public R<PageResult<OrderVO>> myOrders(@RequestParam Long accountId,
-                                           @RequestParam(required = false) String status,
+    public R<PageResult<OrderVO>> myOrders(@RequestParam(required = false) String status,
                                            PageQuery pageQuery) {
-        return R.ok(tradeBizService.pageMy(accountId, status, pageQuery));
+        return R.ok(tradeBizService.pageMy(ResidentLoginHelper.requireAccountId(), status, pageQuery));
     }
 
     /**
@@ -146,6 +152,11 @@ public class UserTradeController extends BaseController {
      */
     @PostMapping("/refund")
     public R<Long> applyRefund(@Validated @RequestBody OrderRefundApplyReq req) {
+        if (!userRefundEnabled) {
+            // 暂未开放用户自助退款；退款规则与审核流程仍保留在服务层
+            throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+        }
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(tradeBizService.applyRefund(req));
     }
 
@@ -158,6 +169,8 @@ public class UserTradeController extends BaseController {
      */
     @GetMapping("/coupon/my")
     public R<PageResult<CouponVO>> myCoupons(CouponReq req, PageQuery pageQuery) {
+        // 仅查询本人优惠券
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(couponService.page(req, pageQuery));
     }
 

@@ -27,7 +27,9 @@ public class OrderRefundApplyReq implements Serializable {
     /**
      * 账号
      */
-    @NotNull(message = "账号不能为空")
+    /**
+     * 账号（由登录态注入，前端无需传入）
+     */
     private Long accountId;
 
     /**

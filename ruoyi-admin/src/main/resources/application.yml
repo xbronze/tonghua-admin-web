@@ -112,6 +112,8 @@ security:
     - /warm-flow-ui/config
     - /snail-chat/**
     - /api/snail/chat/**
+    # 小程序居民端接口：由社区模块 ResidentAuthInterceptor 独立鉴权
+    - /api/user/**
 
 # MyBatisPlus配置
 # https://baomidou.com/config/

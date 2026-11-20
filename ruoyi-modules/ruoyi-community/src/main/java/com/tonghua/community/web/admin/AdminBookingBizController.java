@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.module.asset.api.dto.AstAccountVO;
 import com.tonghua.community.module.booking.api.dto.BookingVO;
 import com.tonghua.community.module.booking.api.dto.CheckinReq;
 import com.tonghua.community.module.booking.api.dto.MakeupAuditReq;
@@ -47,6 +48,22 @@ public class AdminBookingBizController extends BaseController {
     @GetMapping("/session/{sessionId}/bookings")
     public R<List<BookingVO>> sessionBookings(@PathVariable Long sessionId) {
         return R.ok(bookingBizService.listSessionBookings(sessionId));
+    }
+
+    /**
+     * 查询账号在指定课程（及课次）下可用的权益卡列表（代客预约使用）。
+     *
+     * @param accountId 账号
+     * @param courseId  课程
+     * @param sessionId 课次（可选，用于月卡每日上限判断）
+     * @return 可用权益卡列表
+     */
+    @SaCheckPermission("community:booking:list")
+    @GetMapping("/usable-assets")
+    public R<List<AstAccountVO>> usableAssets(@RequestParam Long accountId,
+                                              @RequestParam Long courseId,
+                                              @RequestParam(required = false) Long sessionId) {
+        return R.ok(bookingBizService.listUsableAssets(accountId, courseId, sessionId));
     }
 
     /**

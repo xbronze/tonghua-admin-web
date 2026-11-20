@@ -9,11 +9,17 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.asset.entity.AstAccount;
+import com.tonghua.community.module.asset.mapper.AstAccountMapper;
 import com.tonghua.community.module.asset.service.AssetOpsService;
+import com.tonghua.community.module.booking.entity.Booking;
+import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.catalog.entity.ClassTerm;
 import com.tonghua.community.module.catalog.entity.Course;
+import com.tonghua.community.module.catalog.entity.CourseSession;
 import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
+import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
 import com.tonghua.community.module.trade.api.dto.CouponIssueReq;
 import com.tonghua.community.module.trade.api.dto.DistributorAuditReq;
 import com.tonghua.community.module.trade.api.dto.OrderCreateReq;
@@ -76,6 +82,16 @@ public class TradeBizServiceImpl implements TradeBizService {
     private static final String COUPON_UNUSED = "UNUSED";
     private static final String COUPON_LOCKED = "LOCKED";
     private static final String COUPON_USED = "USED";
+    private static final String ASSET_CARD = "CARD";
+    private static final String ASSET_MONTHLY = "MONTHLY";
+    private static final String ASSET_SINGLE = "SINGLE";
+    private static final String BOOKING_BOOKED = "BOOKED";
+    private static final String BOOKING_COMPLETED = "COMPLETED";
+    private static final String BOOKING_NO_SHOW = "NO_SHOW";
+    private static final String BOOKING_CANCELLED = "CANCELLED";
+    private static final String CANCEL_TYPE_REFUND = "REFUND";
+    /** 单次课可退款的最小提前时长（小时），对应配置 booking.refund_hours_single 默认值 */
+    private static final int SINGLE_REFUND_HOURS = 24;
 
     private final OrderMapper orderMapper;
     private final PaymentRecordMapper paymentRecordMapper;
@@ -94,6 +110,9 @@ public class TradeBizServiceImpl implements TradeBizService {
     private final ClassTermMapper termMapper;
     private final CourseMapper courseMapper;
     private final AssetOpsService assetOpsService;
+    private final AstAccountMapper assetAccountMapper;
+    private final BookingMapper bookingMapper;
+    private final CourseSessionMapper courseSessionMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -284,6 +303,8 @@ public class TradeBizServiceImpl implements TradeBizService {
         if (!ORDER_PAID.equals(order.getStatus()) && !ORDER_COMPLETED.equals(order.getStatus())) {
             throw ErrorCode.REFUND_NOT_ALLOWED.exception();
         }
+        // 按商品类型套用退款矩阵（SRS 8.3）：单次课/次卡/月卡/充值各有不同规则
+        checkRefundAllowed(order);
         OrderRefund refund = new OrderRefund();
         refund.setRefundNo(generateNo("RF"));
         refund.setOrderId(order.getId());
@@ -319,12 +340,114 @@ public class TradeBizServiceImpl implements TradeBizService {
             orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
                 .set(Order::getStatus, ORDER_REFUNDED)
                 .eq(Order::getId, refund.getOrderId()));
+            // 退班：撤销该学员在班期下尚未核销的课次预约，并退回班期名额
+            revokeTermBookings(orderMapper.selectById(refund.getOrderId()));
         } else {
             orderMapper.update(null, Wrappers.<Order>lambdaUpdate()
                 .set(Order::getStatus, ORDER_PAID)
                 .eq(Order::getId, refund.getOrderId())
                 .eq(Order::getStatus, ORDER_REFUNDING));
         }
+    }
+
+    /**
+     * 按商品类型套用退款矩阵（SRS 8.3），不通过则抛业务异常。
+     * TERM / GROUPBUY 暂沿用原有规则（PAID/COMPLETED 即可申请，由运营二次确认）。
+     *
+     * @param order 订单
+     */
+    private void checkRefundAllowed(Order order) {
+        String type = order.getOrderType();
+        if (ASSET_SINGLE.equals(type)) {
+            checkSingleRefund(order);
+        } else if (ASSET_CARD.equals(type)) {
+            checkCardRefund(order);
+        } else if (ASSET_MONTHLY.equals(type)) {
+            // 包月制：支付后即进入生效期，生效后不退；到期后亦不退
+            throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+        } else if ("RECHARGE".equals(type)) {
+            // 充值余额不可退
+            throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+        }
+    }
+
+    /**
+     * 单次课退款：开课前 24h（含）以上可退；24h 内、已核销、已爽约、已过期不退。
+     *
+     * @param order 订单
+     */
+    private void checkSingleRefund(Order order) {
+        LocalDateTime now = LocalDateTime.now();
+        for (AstAccount asset : listGrantedAssets(order)) {
+            if (asset.getValidTo() != null && !asset.getValidTo().isAfter(now)) {
+                throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+            }
+            if (asset.getUsedQty() != null && asset.getUsedQty() > 0) {
+                throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+            }
+            List<Booking> bookings = bookingMapper.selectList(Wrappers.<Booking>lambdaQuery()
+                .eq(Booking::getAssetId, asset.getId())
+                .in(Booking::getStatus, BOOKING_BOOKED, BOOKING_COMPLETED, BOOKING_NO_SHOW));
+            for (Booking booking : bookings) {
+                if (BOOKING_COMPLETED.equals(booking.getStatus())
+                    || BOOKING_NO_SHOW.equals(booking.getStatus())) {
+                    throw ErrorCode.REFUND_NOT_ALLOWED.exception();
+                }
+                CourseSession session = courseSessionMapper.selectById(booking.getSessionId());
+                if (session == null || session.getSessionDate() == null || session.getStartTime() == null) {
+                    continue;
+                }
+                LocalDateTime start = LocalDateTime.of(session.getSessionDate(), session.getStartTime());
+                if (!start.isAfter(now.plusHours(SINGLE_REFUND_HOURS))) {
+                    throw ErrorCode.REFUND_SINGLE_TOO_LATE.exception(SINGLE_REFUND_HOURS);
+                }
+            }
+        }
+    }
+
+    /**
+     * 次卡退款：未使用（无进行中/已完成预约、未核销）且未过期可退；
+     * 已使用（哪怕一次）或已过期整卡不退。
+     *
+     * @param order 订单
+     */
+    private void checkCardRefund(Order order) {
+        LocalDateTime now = LocalDateTime.now();
+        for (AstAccount asset : listGrantedAssets(order)) {
+            if (asset.getValidTo() != null && !asset.getValidTo().isAfter(now)) {
+                throw ErrorCode.REFUND_CARD_USED.exception();
+            }
+            if (asset.getUsedQty() != null && asset.getUsedQty() > 0) {
+                throw ErrorCode.REFUND_CARD_USED.exception();
+            }
+            if (hasActiveOrUsedBooking(asset.getId())) {
+                throw ErrorCode.REFUND_CARD_USED.exception();
+            }
+        }
+    }
+
+    /**
+     * 查询订单发放的权益账户（按来源订单号关联）。
+     *
+     * @param order 订单
+     * @return 权益账户列表
+     */
+    private List<AstAccount> listGrantedAssets(Order order) {
+        return assetAccountMapper.selectList(Wrappers.<AstAccount>lambdaQuery()
+            .eq(AstAccount::getSourceOrderNo, order.getOrderNo()));
+    }
+
+    /**
+     * 权益是否存在进行中/已完成/已爽约预约（含冻结中的预约）。
+     *
+     * @param assetId 权益账户 ID
+     * @return true 存在
+     */
+    private boolean hasActiveOrUsedBooking(Long assetId) {
+        Long count = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getAssetId, assetId)
+            .in(Booking::getStatus, BOOKING_BOOKED, BOOKING_COMPLETED, BOOKING_NO_SHOW));
+        return count != null && count > 0;
     }
 
     @Override
@@ -550,6 +673,8 @@ public class TradeBizServiceImpl implements TradeBizService {
             if (rows == 0) {
                 throw ErrorCode.TERM_FULL.exception();
             }
+            // 班期报名成功后，为该学员生成班期下全部课次的预约
+            createTermBookings(order, termId);
         } else if ("GROUPBUY".equals(type)) {
             GroupbuyActivity activity = groupbuyActivityMapper.selectById(order.getBizId());
             if (activity == null) {
@@ -570,6 +695,114 @@ public class TradeBizServiceImpl implements TradeBizService {
                 .set(Coupon::getUsedAt, LocalDateTime.now())
                 .eq(Coupon::getId, order.getCouponId()));
         }
+    }
+
+    /**
+     * 退班：撤销该学员在班期下尚未核销的课次预约，释放课次与班期名额。
+     *
+     * <p>已核销（COMPLETED）与已旷课（NO_SHOW）的预约保留，对应权益视为已消费；
+     * 仅处理 BOOKED 状态，重复审核通过不会重复扣减。</p>
+     *
+     * @param order 订单
+     */
+    private void revokeTermBookings(Order order) {
+        if (order == null || !"TERM".equals(order.getOrderType())) {
+            return;
+        }
+        Long termId = order.getTermId() != null ? order.getTermId() : order.getBizId();
+        if (termId == null) {
+            return;
+        }
+        List<Booking> bookings = bookingMapper.selectList(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getTermId, termId)
+            .eq(Booking::getAccountId, order.getAccountId())
+            .eq(Booking::getStatus, BOOKING_BOOKED));
+        for (Booking booking : bookings) {
+            int rows = bookingMapper.update(null, Wrappers.<Booking>lambdaUpdate()
+                .set(Booking::getStatus, BOOKING_CANCELLED)
+                .set(Booking::getCancelAt, LocalDateTime.now())
+                .set(Booking::getCancelType, CANCEL_TYPE_REFUND)
+                .eq(Booking::getId, booking.getId())
+                .eq(Booking::getStatus, BOOKING_BOOKED));
+            if (rows > 0) {
+                courseSessionMapper.update(null, Wrappers.<CourseSession>lambdaUpdate()
+                    .setSql("booked = booked - 1")
+                    .eq(CourseSession::getId, booking.getSessionId())
+                    .gt(CourseSession::getBooked, 0));
+            }
+        }
+        termMapper.update(null, Wrappers.<ClassTerm>lambdaUpdate()
+            .setSql("enrolled = enrolled - 1")
+            .eq(ClassTerm::getId, termId)
+            .gt(ClassTerm::getEnrolled, 0));
+    }
+
+    /**
+     * 班期报名成功后，为学员批量生成班期下各课次的预约。
+     *
+     * <p>按「班期 + 账号」判断是否已生成，保证重复支付回调幂等；
+     * 课次名额不足时跳过该课次，不影响已生成的预约。</p>
+     *
+     * @param order  订单
+     * @param termId 班期
+     */
+    private void createTermBookings(Order order, Long termId) {
+        Long existed = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getTermId, termId)
+            .eq(Booking::getAccountId, order.getAccountId()));
+        if (existed != null && existed > 0) {
+            return;
+        }
+        List<CourseSession> sessions = courseSessionMapper.selectList(Wrappers.<CourseSession>lambdaQuery()
+            .eq(CourseSession::getTermId, termId)
+            .ne(CourseSession::getStatus, "CANCELLED")
+            .orderByAsc(CourseSession::getSessionDate)
+            .orderByAsc(CourseSession::getStartTime));
+        if (sessions.isEmpty()) {
+            // 班期尚未排课，暂不生成；排课后需由运营补生成
+            return;
+        }
+        for (CourseSession session : sessions) {
+            int rows = courseSessionMapper.update(null, Wrappers.<CourseSession>lambdaUpdate()
+                .setSql("booked = booked + 1")
+                .eq(CourseSession::getId, session.getId())
+                .apply("booked < capacity"));
+            if (rows == 0) {
+                continue;
+            }
+            Booking booking = new Booking();
+            booking.setBookingNo(generateNo("BK"));
+            booking.setCheckinCode(generateCheckinCode());
+            booking.setAccountId(order.getAccountId());
+            booking.setCourseId(session.getCourseId());
+            booking.setSessionId(session.getId());
+            booking.setTermId(termId);
+            booking.setSessionDate(session.getSessionDate());
+            booking.setRelatedId(order.getRelatedId());
+            booking.setRelatedName(order.getRelatedName());
+            booking.setSource("TERM");
+            booking.setFreeFlag(0);
+            booking.setStatus(BOOKING_BOOKED);
+            booking.setIdemKey("TERM:" + order.getId() + ":" + session.getId());
+            bookingMapper.insert(booking);
+        }
+    }
+
+    /**
+     * 生成 8 位数字核销码（全局唯一），冲突时重试。
+     *
+     * @return 核销码
+     */
+    private String generateCheckinCode() {
+        for (int i = 0; i < 10; i++) {
+            String code = String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
+            Long count = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+                .eq(Booking::getCheckinCode, code));
+            if (count == null || count == 0) {
+                return code;
+            }
+        }
+        throw ErrorCode.SYSTEM_BUSY.exception();
     }
 
     /**

@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.notify.api.dto.MsgMessageReq;
 import com.tonghua.community.module.notify.api.dto.MsgMessageVO;
 import com.tonghua.community.module.notify.service.MsgMessageService;
@@ -23,7 +24,6 @@ import com.tonghua.community.module.notify.service.NotifyBizService;
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
@@ -42,31 +42,30 @@ public class UserNotifyController extends BaseController {
      */
     @GetMapping("/my")
     public R<PageResult<MsgMessageVO>> my(MsgMessageReq req, PageQuery pageQuery) {
+        req.setReceiverId(ResidentLoginHelper.requireAccountId());
         return R.ok(msgMessageService.page(req, pageQuery));
     }
 
     /**
      * 标记消息已读。
      *
-     * @param id         消息主键
-     * @param receiverId 接收账号
+     * @param id 消息主键
      * @return 操作结果
      */
     @PutMapping("/{id}/read")
-    public R<Void> read(@PathVariable Long id, @RequestParam Long receiverId) {
-        notifyBizService.markRead(id, receiverId);
+    public R<Void> read(@PathVariable Long id) {
+        notifyBizService.markRead(id, ResidentLoginHelper.requireAccountId());
         return R.ok();
     }
 
     /**
      * 未读消息数。
      *
-     * @param receiverId 接收账号
      * @return 未读数量
      */
     @GetMapping("/unread")
-    public R<Long> unread(@RequestParam Long receiverId) {
-        return R.ok(notifyBizService.unreadCount(receiverId));
+    public R<Long> unread() {
+        return R.ok(notifyBizService.unreadCount(ResidentLoginHelper.requireAccountId()));
     }
 
 }

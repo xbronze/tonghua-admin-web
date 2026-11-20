@@ -1,6 +1,5 @@
 package com.tonghua.community.web.user;
 
-import cn.dev33.satoken.annotation.SaIgnore;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.domain.R;
@@ -11,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.asset.api.dto.AstAccountReq;
 import com.tonghua.community.module.asset.api.dto.AstAccountVO;
 import com.tonghua.community.module.asset.api.dto.AstBalanceFlowReq;
@@ -27,7 +27,6 @@ import com.tonghua.community.module.asset.service.AssetOpsService;
  *
  * @author tonghua
  */
-@SaIgnore
 @Validated
 @RequiredArgsConstructor
 @RestController
@@ -48,6 +47,7 @@ public class UserAssetController extends BaseController {
      */
     @GetMapping("/list")
     public R<PageResult<AstAccountVO>> list(AstAccountReq req, PageQuery pageQuery) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(assetAccountService.page(req, pageQuery));
     }
 
@@ -60,6 +60,7 @@ public class UserAssetController extends BaseController {
      */
     @GetMapping("/flow")
     public R<PageResult<AstFlowVO>> flow(AstFlowReq req, PageQuery pageQuery) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(assetFlowService.page(req, pageQuery));
     }
 
@@ -72,18 +73,18 @@ public class UserAssetController extends BaseController {
      */
     @GetMapping("/balance/flow")
     public R<PageResult<AstBalanceFlowVO>> balanceFlow(AstBalanceFlowReq req, PageQuery pageQuery) {
+        req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(balanceFlowService.page(req, pageQuery));
     }
 
     /**
      * 查询我的余额。
      *
-     * @param accountId 账号
      * @return 余额（分）
      */
     @GetMapping("/balance")
-    public R<Long> balance(@RequestParam Long accountId) {
-        return R.ok(assetOpsService.balanceOf(accountId));
+    public R<Long> balance() {
+        return R.ok(assetOpsService.balanceOf(ResidentLoginHelper.requireAccountId()));
     }
 
 }

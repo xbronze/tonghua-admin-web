@@ -6,6 +6,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -31,6 +32,11 @@ public class BookingVO implements Serializable {
      * 业务单号
      */
     private String bookingNo;
+
+    /**
+     * 核销码（到店出示）
+     */
+    private String checkinCode;
 
     /**
      * 账号所有者
@@ -116,6 +122,21 @@ public class BookingVO implements Serializable {
      * 课程日期
      */
     private LocalDate sessionDate;
+
+    /**
+     * 课程名称（列表展示用，非持久化）
+     */
+    private String courseName;
+
+    /**
+     * 课次开始时间（列表展示用，非持久化）
+     */
+    private LocalTime sessionStartTime;
+
+    /**
+     * 课次结束时间（列表展示用，非持久化）
+     */
+    private LocalTime sessionEndTime;
 
     /**
      * 创建时间

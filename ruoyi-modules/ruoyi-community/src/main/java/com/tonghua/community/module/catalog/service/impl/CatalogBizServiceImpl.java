@@ -10,6 +10,8 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.booking.entity.Booking;
+import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.catalog.api.dto.ClassTermVO;
 import com.tonghua.community.module.catalog.api.dto.CourseReq;
 import com.tonghua.community.module.catalog.api.dto.CourseSessionVO;
@@ -60,12 +62,16 @@ public class CatalogBizServiceImpl implements CatalogBizService {
     private static final String APPLY_PENDING = "PENDING";
     private static final String APPLY_APPROVED = "APPROVED";
     private static final String APPLY_REJECTED = "REJECTED";
+    private static final String BOOKING_BOOKED = "BOOKED";
+    private static final String BOOKING_CANCELLED = "CANCELLED";
+    private static final String CANCEL_TYPE_TERM = "TERM_CANCEL";
 
     private final CourseMapper courseMapper;
     private final CourseSessionMapper sessionMapper;
     private final ClassTermMapper termMapper;
     private final RoomMapper roomMapper;
     private final RescheduleApplyMapper rescheduleApplyMapper;
+    private final BookingMapper bookingMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -176,6 +182,38 @@ public class CatalogBizServiceImpl implements CatalogBizService {
             .set(CourseSession::getCancelReason, reason)
             .eq(CourseSession::getTermId, id)
             .in(CourseSession::getStatus, SESSION_OPEN, SESSION_FULL));
+        cancelTermBookings(id);
+        // 整班取消：报名人数清零
+        termMapper.update(null, Wrappers.<ClassTerm>lambdaUpdate()
+            .set(ClassTerm::getEnrolled, 0)
+            .eq(ClassTerm::getId, id));
+    }
+
+    /**
+     * 取消班期时撤销该班期下所有未核销预约，并释放对应课次名额。
+     *
+     * <p>已核销与已旷课的预约保留，对应权益视为已消费。</p>
+     *
+     * @param termId 班期
+     */
+    private void cancelTermBookings(Long termId) {
+        List<Booking> bookings = bookingMapper.selectList(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getTermId, termId)
+            .eq(Booking::getStatus, BOOKING_BOOKED));
+        for (Booking booking : bookings) {
+            int rows = bookingMapper.update(null, Wrappers.<Booking>lambdaUpdate()
+                .set(Booking::getStatus, BOOKING_CANCELLED)
+                .set(Booking::getCancelAt, LocalDateTime.now())
+                .set(Booking::getCancelType, CANCEL_TYPE_TERM)
+                .eq(Booking::getId, booking.getId())
+                .eq(Booking::getStatus, BOOKING_BOOKED));
+            if (rows > 0) {
+                sessionMapper.update(null, Wrappers.<CourseSession>lambdaUpdate()
+                    .setSql("booked = booked - 1")
+                    .eq(CourseSession::getId, booking.getSessionId())
+                    .gt(CourseSession::getBooked, 0));
+            }
+        }
     }
 
     @Override
