@@ -35,8 +35,10 @@ import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.booking.mapper.CheckinRecordMapper;
 import com.tonghua.community.module.booking.mapper.MakeupApplyMapper;
 import com.tonghua.community.module.booking.service.BookingBizService;
+import com.tonghua.community.module.catalog.entity.ClassTerm;
 import com.tonghua.community.module.catalog.entity.Course;
 import com.tonghua.community.module.catalog.entity.CourseSession;
+import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
 import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
 import com.tonghua.community.module.catalog.service.CourseService;
@@ -87,6 +89,7 @@ public class BookingBizServiceImpl implements BookingBizService {
     private final MakeupApplyMapper makeupApplyMapper;
     private final CourseMapper courseMapper;
     private final CourseSessionMapper sessionMapper;
+    private final ClassTermMapper termMapper;
     private final AccountMapper accountMapper;
     private final BookingLimitMapper bookingLimitMapper;
     private final RelatedPersonMapper relatedPersonMapper;
@@ -154,13 +157,19 @@ public class BookingBizServiceImpl implements BookingBizService {
                 throw ErrorCode.RELATED_PERSON_NOT_OWNED.exception();
             }
         }
-        boolean free = course.getPrice() == null || course.getPrice() <= 0;
-        AstAccount assetToUse = null;
-        if (!free) {
-            if (req.getAssetId() == null) {
-                throw ErrorCode.ASSET_INSUFFICIENT.exception();
+        boolean free;
+        if (session.getTermId() != null) {
+            ClassTerm term = termMapper.selectById(session.getTermId());
+            if (term == null) {
+                throw ErrorCode.DATA_NOT_FOUND.exception();
             }
-            assetToUse = loadAndValidateAsset(req.getAssetId(), req.getAccountId(), course, session.getSessionDate());
+            free = term.getPrice() == null || term.getPrice() <= 0;
+        } else {
+            free = course.getPrice() == null || course.getPrice() <= 0;
+        }
+        if (!free) {
+            // 收费课程统一通过班期订单获得全部课次，不开放单节预约。
+            throw ErrorCode.SESSION_NOT_BOOKABLE.exception();
         }
         int rows = sessionMapper.update(null, Wrappers.<CourseSession>lambdaUpdate()
             .setSql("booked = booked + 1, status = IF(booked >= capacity, 'FULL', status)")
@@ -177,8 +186,9 @@ public class BookingBizServiceImpl implements BookingBizService {
         booking.setSessionId(session.getId());
         booking.setCourseId(session.getCourseId());
         booking.setTermId(session.getTermId());
-        booking.setSource(session.getTermId() == null ? "DROP_IN" : "TERM");
-        booking.setFreeFlag(free ? 1 : 0);
+        // 用户手动预约均为 DROP_IN；TERM 仅用于班期支付后自动生成的课次。
+        booking.setSource("DROP_IN");
+        booking.setFreeFlag(1);
         booking.setRelatedId(req.getRelatedId());
         if (related != null) {
             booking.setRelatedName(related.getName());
@@ -191,16 +201,6 @@ public class BookingBizServiceImpl implements BookingBizService {
             bookingMapper.insert(booking);
         } catch (DuplicateKeyException e) {
             throw ErrorCode.BOOKING_DUPLICATE.exception();
-        }
-        if (!free) {
-            if (isMonthlyLimited(assetToUse)) {
-                occupyMonthly(assetToUse.getId(), session.getSessionDate(), assetToUse.getDailyLimit());
-            }
-            Long freezeId = assetOpsService.freeze(req.getAssetId(), BIZ_BOOKING, booking.getId());
-            bookingMapper.update(null, Wrappers.<Booking>lambdaUpdate()
-                .set(Booking::getAssetId, req.getAssetId())
-                .set(Booking::getFreezeId, freezeId)
-                .eq(Booking::getId, booking.getId()));
         }
         return booking.getId();
     }

@@ -139,6 +139,12 @@ public class ClassTermVO implements Serializable {
     private String cancelReason;
 
     /**
+     * 是否公益/免费班期（price 为 null 或 0）。
+     * 收费班期走订单购买流程；公益班期直接走课次预约。
+     */
+    private Boolean isFree;
+
+    /**
      * 创建时间
      */
     private LocalDateTime createdAt;

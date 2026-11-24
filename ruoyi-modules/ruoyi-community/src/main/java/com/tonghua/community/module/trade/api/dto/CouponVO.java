@@ -38,6 +38,21 @@ public class CouponVO implements Serializable {
     private Long templateId;
 
     /**
+     * 券模板名称（关联展示）
+     */
+    private String templateName;
+
+    /**
+     * 适用范围（关联模板）：ALL/COURSE/GROUPBUY/RECHARGE
+     */
+    private String applyScope;
+
+    /**
+     * 赠品说明（关联模板）
+     */
+    private String giftDesc;
+
+    /**
      * 持有账号
      */
     private Long accountId;

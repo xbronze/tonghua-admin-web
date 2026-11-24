@@ -3,13 +3,16 @@ package com.tonghua.community.web.user;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.R;
 import org.dromara.common.web.core.BaseController;
+import org.springframework.http.MediaType;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import com.tonghua.community.module.account.api.dto.ResidentLoginReq;
 import com.tonghua.community.module.account.api.dto.ResidentPasswordUpdateReq;
 import com.tonghua.community.module.account.api.dto.ResidentProfileUpdateReq;
@@ -108,6 +111,17 @@ public class UserAuthController extends BaseController {
     @PutMapping("/profile")
     public R<ResidentLoginVO> updateProfile(@Validated @RequestBody ResidentProfileUpdateReq req) {
         return R.ok(residentAuthService.updateProfile(req));
+    }
+
+    /**
+     * 上传并修改当前登录居民的头像。
+     *
+     * @param file 头像文件
+     * @return 更新后的账号信息
+     */
+    @PostMapping(value = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<ResidentLoginVO> updateAvatar(@RequestPart("file") MultipartFile file) {
+        return R.ok(residentAuthService.updateAvatar(file));
     }
 
     /**

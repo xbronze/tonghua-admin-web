@@ -11,12 +11,18 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.booking.entity.Booking;
+import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.catalog.api.dto.CourseReq;
 import com.tonghua.community.module.catalog.api.dto.CourseVO;
+import com.tonghua.community.module.catalog.entity.ClassTerm;
 import com.tonghua.community.module.catalog.entity.Course;
 import com.tonghua.community.module.catalog.entity.CourseCard;
+import com.tonghua.community.module.catalog.entity.CourseSession;
+import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseCardMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
+import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
 import com.tonghua.community.module.catalog.service.CourseService;
 
 import java.util.LinkedHashSet;
@@ -42,6 +48,9 @@ public class CourseServiceImpl implements CourseService {
 
     private final CourseMapper mapper;
     private final CourseCardMapper courseCardMapper;
+    private final ClassTermMapper termMapper;
+    private final CourseSessionMapper sessionMapper;
+    private final BookingMapper bookingMapper;
 
     @Override
     public PageResult<CourseVO> page(CourseReq req, PageQuery pageQuery) {
@@ -50,7 +59,12 @@ public class CourseServiceImpl implements CourseService {
         lqw.eq(req.getTeacherId() != null, Course::getTeacherId, req.getTeacherId());
         lqw.eq(StringUtils.isNotBlank(req.getCategory()), Course::getCategory, req.getCategory());
         lqw.eq(StringUtils.isNotBlank(req.getForm()), Course::getForm, req.getForm());
-        lqw.eq(StringUtils.isNotBlank(req.getAudience()), Course::getAudience, req.getAudience());
+        // 适合人群为多选逗号串存储；为空代表适合所有人群，筛选时也要命中
+        if (StringUtils.isNotBlank(req.getAudience())) {
+            lqw.and(w -> w.isNull(Course::getAudience)
+                .or().eq(Course::getAudience, "")
+                .or().apply("FIND_IN_SET({0}, audience)", req.getAudience()));
+        }
         lqw.eq(StringUtils.isNotBlank(req.getStatus()), Course::getStatus, req.getStatus());
         lqw.eq(req.getPublicFlag() != null, Course::getPublicFlag, req.getPublicFlag());
         lqw.like(StringUtils.isNotBlank(req.getName()), Course::getName, req.getName());
@@ -100,7 +114,31 @@ public class CourseServiceImpl implements CourseService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertCourseUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验课程无下游引用：班期、课次、预约记录任一存在均禁止删除。
+     *
+     * @param id 课程主键
+     */
+    private void assertCourseUnused(Long id) {
+        Long termCount = termMapper.selectCount(Wrappers.<ClassTerm>lambdaQuery()
+            .eq(ClassTerm::getCourseId, id));
+        if (termCount != null && termCount > 0) {
+            throw ErrorCode.COURSE_HAS_TERM.exception();
+        }
+        Long sessionCount = sessionMapper.selectCount(Wrappers.<CourseSession>lambdaQuery()
+            .eq(CourseSession::getCourseId, id));
+        if (sessionCount != null && sessionCount > 0) {
+            throw ErrorCode.COURSE_HAS_SESSION.exception();
+        }
+        Long bookingCount = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getCourseId, id));
+        if (bookingCount != null && bookingCount > 0) {
+            throw ErrorCode.COURSE_HAS_BOOKING.exception();
+        }
     }
 
     @Override

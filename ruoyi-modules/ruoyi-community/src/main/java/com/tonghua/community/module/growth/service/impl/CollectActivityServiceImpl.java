@@ -14,7 +14,9 @@ import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.growth.api.dto.CollectActivityReq;
 import com.tonghua.community.module.growth.api.dto.CollectActivityVO;
 import com.tonghua.community.module.growth.entity.CollectActivity;
+import com.tonghua.community.module.growth.entity.CollectSubmit;
 import com.tonghua.community.module.growth.mapper.CollectActivityMapper;
+import com.tonghua.community.module.growth.mapper.CollectSubmitMapper;
 import com.tonghua.community.module.growth.service.CollectActivityService;
 
 /**
@@ -27,6 +29,7 @@ import com.tonghua.community.module.growth.service.CollectActivityService;
 public class CollectActivityServiceImpl implements CollectActivityService {
 
     private final CollectActivityMapper mapper;
+    private final CollectSubmitMapper collectSubmitMapper;
 
     @Override
     public PageResult<CollectActivityVO> page(CollectActivityReq req, PageQuery pageQuery) {
@@ -77,7 +80,21 @@ public class CollectActivityServiceImpl implements CollectActivityService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertActivityUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验采集活动无提交记录，已有提交的活动禁止删除。
+     *
+     * @param id 活动主键
+     */
+    private void assertActivityUnused(Long id) {
+        Long submitCount = collectSubmitMapper.selectCount(Wrappers.<CollectSubmit>lambdaQuery()
+            .eq(CollectSubmit::getActivityId, id));
+        if (submitCount != null && submitCount > 0) {
+            throw ErrorCode.COLLECT_HAS_SUBMIT.exception();
+        }
     }
 
 }

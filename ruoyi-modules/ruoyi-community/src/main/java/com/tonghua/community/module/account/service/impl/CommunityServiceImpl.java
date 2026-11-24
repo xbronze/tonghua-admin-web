@@ -19,6 +19,12 @@ import com.tonghua.community.module.account.enums.EnableStatus;
 import com.tonghua.community.module.account.mapper.AccountMapper;
 import com.tonghua.community.module.account.mapper.CommunityMapper;
 import com.tonghua.community.module.account.service.CommunityService;
+import com.tonghua.community.module.catalog.entity.ClassTerm;
+import com.tonghua.community.module.catalog.entity.Course;
+import com.tonghua.community.module.catalog.entity.Room;
+import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
+import com.tonghua.community.module.catalog.mapper.CourseMapper;
+import com.tonghua.community.module.catalog.mapper.RoomMapper;
 
 import java.util.List;
 
@@ -33,6 +39,9 @@ public class CommunityServiceImpl implements CommunityService {
 
     private final CommunityMapper communityMapper;
     private final AccountMapper accountMapper;
+    private final CourseMapper courseMapper;
+    private final RoomMapper roomMapper;
+    private final ClassTermMapper classTermMapper;
 
     @Override
     public PageResult<CommunityVO> page(CommunityReq req, PageQuery pageQuery) {
@@ -111,7 +120,31 @@ public class CommunityServiceImpl implements CommunityService {
         if (accountCount != null && accountCount > 0) {
             throw ErrorCode.COMMUNITY_IN_USE.exception();
         }
+        assertCommunityNoBizData(id);
         communityMapper.deleteById(id);
+    }
+
+    /**
+     * 校验社区下无课程、场地、班期等业务数据。
+     *
+     * @param id 社区主键
+     */
+    private void assertCommunityNoBizData(Long id) {
+        Long courseCount = courseMapper.selectCount(Wrappers.<Course>lambdaQuery()
+            .eq(Course::getCommunityId, id));
+        if (courseCount != null && courseCount > 0) {
+            throw ErrorCode.COMMUNITY_HAS_BIZ_DATA.exception();
+        }
+        Long roomCount = roomMapper.selectCount(Wrappers.<Room>lambdaQuery()
+            .eq(Room::getCommunityId, id));
+        if (roomCount != null && roomCount > 0) {
+            throw ErrorCode.COMMUNITY_HAS_BIZ_DATA.exception();
+        }
+        Long termCount = classTermMapper.selectCount(Wrappers.<ClassTerm>lambdaQuery()
+            .eq(ClassTerm::getCommunityId, id));
+        if (termCount != null && termCount > 0) {
+            throw ErrorCode.COMMUNITY_HAS_BIZ_DATA.exception();
+        }
     }
 
     @Override

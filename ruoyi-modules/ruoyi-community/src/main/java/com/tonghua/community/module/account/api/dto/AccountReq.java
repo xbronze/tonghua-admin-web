@@ -35,6 +35,12 @@ public class AccountReq implements Serializable {
     private String realName;
 
     /**
+     * 头像URL
+     */
+    @Size(max = 512, message = "头像地址不能超过 {max} 个字符")
+    private String avatarUrl;
+
+    /**
      * 手机号（账号唯一标识，修改时校验唯一性）
      */
     @NotBlank(message = "手机号不能为空")

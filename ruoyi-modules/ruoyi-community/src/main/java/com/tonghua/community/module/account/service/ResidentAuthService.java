@@ -7,6 +7,7 @@ import com.tonghua.community.module.account.api.dto.ResidentRegisterReq;
 import com.tonghua.community.module.account.api.dto.WxLoginReq;
 import com.tonghua.community.module.account.api.dto.WxRegisterReq;
 import com.tonghua.community.module.account.api.vo.ResidentLoginVO;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 小程序居民端登录服务。
@@ -71,6 +72,14 @@ public interface ResidentAuthService {
      * @return 更新后的账号信息
      */
     ResidentLoginVO updateProfile(ResidentProfileUpdateReq req);
+
+    /**
+     * 修改当前登录居民的头像。
+     *
+     * @param file 头像文件
+     * @return 更新后的账号信息
+     */
+    ResidentLoginVO updateAvatar(MultipartFile file);
 
     /**
      * 修改当前登录居民的登录密码。

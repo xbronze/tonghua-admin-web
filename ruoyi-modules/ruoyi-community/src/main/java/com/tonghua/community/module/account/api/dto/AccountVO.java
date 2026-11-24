@@ -33,6 +33,11 @@ public class AccountVO implements Serializable {
     private String realName;
 
     /**
+     * 头像URL
+     */
+    private String avatarUrl;
+
+    /**
      * 手机号（脱敏）
      */
     private String phone;

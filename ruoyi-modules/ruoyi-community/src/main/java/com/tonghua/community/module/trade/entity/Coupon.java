@@ -83,4 +83,9 @@ public class Coupon extends ThBaseEntity {
      */
     private String source;
 
+    /**
+     * 业务关联 ID（邀请奖励为新用户账号 ID）
+     */
+    private Long bizRefId;
+
 }

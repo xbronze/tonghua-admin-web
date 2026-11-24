@@ -13,7 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.catalog.api.dto.RoomReq;
 import com.tonghua.community.module.catalog.api.dto.RoomVO;
+import com.tonghua.community.module.catalog.entity.ClassTerm;
+import com.tonghua.community.module.catalog.entity.CourseSession;
 import com.tonghua.community.module.catalog.entity.Room;
+import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
+import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
 import com.tonghua.community.module.catalog.mapper.RoomMapper;
 import com.tonghua.community.module.catalog.service.RoomService;
 
@@ -30,6 +34,8 @@ public class RoomServiceImpl implements RoomService {
     private static final String STATUS_DISABLED = "DISABLED";
 
     private final RoomMapper mapper;
+    private final CourseSessionMapper sessionMapper;
+    private final ClassTermMapper termMapper;
 
     @Override
     public PageResult<RoomVO> page(RoomReq req, PageQuery pageQuery) {
@@ -81,7 +87,26 @@ public class RoomServiceImpl implements RoomService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertRoomUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验场地未被引用：班期、课次任一占用均禁止删除。
+     *
+     * @param id 场地主键
+     */
+    private void assertRoomUnused(Long id) {
+        Long termCount = termMapper.selectCount(Wrappers.<ClassTerm>lambdaQuery()
+            .eq(ClassTerm::getRoomId, id));
+        if (termCount != null && termCount > 0) {
+            throw ErrorCode.ROOM_IN_USE.exception();
+        }
+        Long sessionCount = sessionMapper.selectCount(Wrappers.<CourseSession>lambdaQuery()
+            .eq(CourseSession::getRoomId, id));
+        if (sessionCount != null && sessionCount > 0) {
+            throw ErrorCode.ROOM_IN_USE.exception();
+        }
     }
 
     /**

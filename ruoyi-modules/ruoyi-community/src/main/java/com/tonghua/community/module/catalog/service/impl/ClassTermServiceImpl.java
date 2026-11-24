@@ -13,15 +13,23 @@ import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.account.entity.Teacher;
 import com.tonghua.community.module.account.mapper.TeacherMapper;
+import com.tonghua.community.module.booking.entity.Booking;
+import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.catalog.api.dto.ClassTermReq;
 import com.tonghua.community.module.catalog.api.dto.ClassTermVO;
 import com.tonghua.community.module.catalog.entity.ClassTerm;
 import com.tonghua.community.module.catalog.entity.Course;
+import com.tonghua.community.module.catalog.entity.CourseSession;
 import com.tonghua.community.module.catalog.entity.Room;
 import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
+import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
 import com.tonghua.community.module.catalog.mapper.RoomMapper;
 import com.tonghua.community.module.catalog.service.ClassTermService;
+import com.tonghua.community.module.trade.entity.Order;
+import com.tonghua.community.module.trade.mapper.OrderMapper;
+
+import java.time.temporal.ChronoUnit;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -47,6 +55,9 @@ public class ClassTermServiceImpl implements ClassTermService {
     private final CourseMapper courseMapper;
     private final TeacherMapper teacherMapper;
     private final RoomMapper roomMapper;
+    private final CourseSessionMapper sessionMapper;
+    private final BookingMapper bookingMapper;
+    private final OrderMapper orderMapper;
 
     @Override
     public PageResult<ClassTermVO> page(ClassTermReq req, PageQuery pageQuery) {
@@ -76,6 +87,7 @@ public class ClassTermServiceImpl implements ClassTermService {
     @Transactional(rollbackFor = Exception.class)
     public Long create(ClassTermReq req) {
         ClassTerm entity = MapstructUtils.convert(req, ClassTerm.class);
+        normalizeTimePrecision(entity);
         entity.setId(null);
         fillRoomName(entity);
         mapper.insert(entity);
@@ -90,9 +102,22 @@ public class ClassTermServiceImpl implements ClassTermService {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
         ClassTerm entity = MapstructUtils.convert(req, ClassTerm.class);
+        normalizeTimePrecision(entity);
         entity.setId(req.getId());
         fillRoomName(entity);
         mapper.updateById(entity);
+    }
+
+    /**
+     * 开始/结束时刻仅精确到时分，秒与毫秒统一归零。
+     */
+    private void normalizeTimePrecision(ClassTerm entity) {
+        if (entity.getStartTime() != null) {
+            entity.setStartTime(entity.getStartTime().truncatedTo(ChronoUnit.MINUTES));
+        }
+        if (entity.getEndTime() != null) {
+            entity.setEndTime(entity.getEndTime().truncatedTo(ChronoUnit.MINUTES));
+        }
     }
 
     @Override
@@ -102,7 +127,31 @@ public class ClassTermServiceImpl implements ClassTermService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertTermUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验班期无下游引用：课次、预约记录、报名订单任一存在均禁止删除。
+     *
+     * @param id 班期主键
+     */
+    private void assertTermUnused(Long id) {
+        Long sessionCount = sessionMapper.selectCount(Wrappers.<CourseSession>lambdaQuery()
+            .eq(CourseSession::getTermId, id));
+        if (sessionCount != null && sessionCount > 0) {
+            throw ErrorCode.TERM_HAS_SESSION.exception();
+        }
+        Long bookingCount = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getTermId, id));
+        if (bookingCount != null && bookingCount > 0) {
+            throw ErrorCode.TERM_HAS_BOOKING.exception();
+        }
+        Long orderCount = orderMapper.selectCount(Wrappers.<Order>lambdaQuery()
+            .eq(Order::getTermId, id));
+        if (orderCount != null && orderCount > 0) {
+            throw ErrorCode.TERM_HAS_ORDER.exception();
+        }
     }
 
     /**

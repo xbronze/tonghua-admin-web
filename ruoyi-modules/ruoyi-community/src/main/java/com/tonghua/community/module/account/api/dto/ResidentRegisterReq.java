@@ -52,4 +52,9 @@ public class ResidentRegisterReq implements Serializable {
     @NotNull(message = "请先确认隐私协议")
     private Boolean privacyConfirmed;
 
+    /**
+     * 邀请码（邀请人账号 ID，选填）
+     */
+    private String inviteCode;
+
 }

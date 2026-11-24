@@ -60,4 +60,9 @@ public class WxRegisterReq implements Serializable {
      */
     private Boolean privacyConfirmed;
 
+    /**
+     * 邀请码（邀请人账号 ID，选填）
+     */
+    private String inviteCode;
+
 }

@@ -11,18 +11,23 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.booking.entity.Booking;
+import com.tonghua.community.module.booking.mapper.BookingMapper;
 import com.tonghua.community.module.catalog.api.dto.CourseSessionReq;
 import com.tonghua.community.module.catalog.api.dto.CourseSessionVO;
 import com.tonghua.community.module.catalog.entity.ClassTerm;
 import com.tonghua.community.module.catalog.entity.Course;
 import com.tonghua.community.module.catalog.entity.CourseSession;
+import com.tonghua.community.module.catalog.entity.RescheduleApply;
 import com.tonghua.community.module.catalog.entity.Room;
 import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
 import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
+import com.tonghua.community.module.catalog.mapper.RescheduleApplyMapper;
 import com.tonghua.community.module.catalog.mapper.RoomMapper;
 import com.tonghua.community.module.catalog.service.CourseSessionService;
 
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +54,8 @@ public class CourseSessionServiceImpl implements CourseSessionService {
     private final CourseMapper courseMapper;
     private final RoomMapper roomMapper;
     private final ClassTermMapper termMapper;
+    private final BookingMapper bookingMapper;
+    private final RescheduleApplyMapper rescheduleApplyMapper;
 
     @Override
     public PageResult<CourseSessionVO> page(CourseSessionReq req, PageQuery pageQuery) {
@@ -79,6 +86,7 @@ public class CourseSessionServiceImpl implements CourseSessionService {
     @Transactional(rollbackFor = Exception.class)
     public Long create(CourseSessionReq req) {
         CourseSession entity = MapstructUtils.convert(req, CourseSession.class);
+        normalizeTimePrecision(entity);
         entity.setId(null);
         fillByCourseAndRoom(entity);
         if (entity.getBooked() == null) {
@@ -105,9 +113,22 @@ public class CourseSessionServiceImpl implements CourseSessionService {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
         CourseSession entity = MapstructUtils.convert(req, CourseSession.class);
+        normalizeTimePrecision(entity);
         entity.setId(req.getId());
         fillByCourseAndRoom(entity);
         mapper.updateById(entity);
+    }
+
+    /**
+     * 开始/结束时刻仅精确到时分，秒与毫秒统一归零。
+     */
+    private void normalizeTimePrecision(CourseSession entity) {
+        if (entity.getStartTime() != null) {
+            entity.setStartTime(entity.getStartTime().truncatedTo(ChronoUnit.MINUTES));
+        }
+        if (entity.getEndTime() != null) {
+            entity.setEndTime(entity.getEndTime().truncatedTo(ChronoUnit.MINUTES));
+        }
     }
 
     @Override
@@ -117,7 +138,26 @@ public class CourseSessionServiceImpl implements CourseSessionService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertSessionUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验课次无下游引用：预约记录、调课申请任一存在均禁止删除。
+     *
+     * @param id 课次主键
+     */
+    private void assertSessionUnused(Long id) {
+        Long bookingCount = bookingMapper.selectCount(Wrappers.<Booking>lambdaQuery()
+            .eq(Booking::getSessionId, id));
+        if (bookingCount != null && bookingCount > 0) {
+            throw ErrorCode.SESSION_HAS_BOOKING.exception();
+        }
+        Long rescheduleCount = rescheduleApplyMapper.selectCount(Wrappers.<RescheduleApply>lambdaQuery()
+            .eq(RescheduleApply::getSessionId, id));
+        if (rescheduleCount != null && rescheduleCount > 0) {
+            throw ErrorCode.SESSION_HAS_RESCHEDULE.exception();
+        }
     }
 
     /**

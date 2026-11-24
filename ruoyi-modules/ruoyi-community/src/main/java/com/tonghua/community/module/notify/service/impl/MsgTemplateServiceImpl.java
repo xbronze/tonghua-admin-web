@@ -53,6 +53,7 @@ public class MsgTemplateServiceImpl implements MsgTemplateService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long create(MsgTemplateReq req) {
+        checkEventCodeUnique(req.getEventCode(), null);
         MsgTemplate entity = MapstructUtils.convert(req, MsgTemplate.class);
         entity.setId(null);
         mapper.insert(entity);
@@ -66,9 +67,22 @@ public class MsgTemplateServiceImpl implements MsgTemplateService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        checkEventCodeUnique(req.getEventCode(), req.getId());
         MsgTemplate entity = MapstructUtils.convert(req, MsgTemplate.class);
         entity.setId(req.getId());
         mapper.updateById(entity);
+    }
+
+    /**
+     * 校验事件码在有效数据内唯一（唯一键已降级为普通索引以兼容逻辑删除重建）。
+     */
+    private void checkEventCodeUnique(String eventCode, Long excludeId) {
+        Long count = mapper.selectCount(Wrappers.<MsgTemplate>lambdaQuery()
+            .eq(MsgTemplate::getEventCode, eventCode)
+            .ne(excludeId != null, MsgTemplate::getId, excludeId));
+        if (count != null && count > 0) {
+            throw ErrorCode.MSG_EVENT_CODE_EXISTS.exception();
+        }
     }
 
     @Override
@@ -79,6 +93,18 @@ public class MsgTemplateServiceImpl implements MsgTemplateService {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
         mapper.deleteById(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void toggle(Long id, Integer enabledFlag) {
+        MsgTemplate existing = mapper.selectById(id);
+        if (existing == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        mapper.update(null, Wrappers.<MsgTemplate>lambdaUpdate()
+            .set(MsgTemplate::getEnabledFlag, enabledFlag == null || enabledFlag == 0 ? 0 : 1)
+            .eq(MsgTemplate::getId, id));
     }
 
 }

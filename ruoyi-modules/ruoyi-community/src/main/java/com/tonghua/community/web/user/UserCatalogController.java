@@ -89,6 +89,17 @@ public class UserCatalogController extends BaseController {
     }
 
     /**
+     * 查询某课程下的可报名班期。
+     *
+     * @param id 课程主键
+     * @return 班期列表
+     */
+    @GetMapping("/course/{id}/terms")
+    public R<List<ClassTermVO>> courseTerms(@PathVariable Long id) {
+        return R.ok(catalogBizService.listTermsByCourseId(id));
+    }
+
+    /**
      * 提交调课申请（老师）。
      *
      * @param req 申请信息

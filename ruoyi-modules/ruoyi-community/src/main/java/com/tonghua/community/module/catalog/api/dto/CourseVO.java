@@ -62,7 +62,7 @@ public class CourseVO implements Serializable {
     private String form;
 
     /**
-     * 适合人群（字典 course_audience）
+     * 适合人群（字典 course_audience，多选逗号分隔；为空表示适合所有人群）
      */
     private String audience;
 

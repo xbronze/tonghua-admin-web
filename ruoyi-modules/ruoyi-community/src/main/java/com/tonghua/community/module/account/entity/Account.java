@@ -33,6 +33,11 @@ public class Account extends ThBaseEntity {
     private String realName;
 
     /**
+     * 头像URL
+     */
+    private String avatarUrl;
+
+    /**
      * 手机号（账号唯一标识）
      */
     private String phone;
@@ -46,6 +51,11 @@ public class Account extends ThBaseEntity {
      * 所属社区
      */
     private Long communityId;
+
+    /**
+     * 邀请人账号 ID
+     */
+    private Long inviterId;
 
     /**
      * 状态：ENABLED/DISABLED

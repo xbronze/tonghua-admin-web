@@ -3,12 +3,15 @@ package com.tonghua.community.module.trade.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.utils.StringUtils;
 import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.account.entity.Account;
+import com.tonghua.community.module.account.mapper.AccountMapper;
 import com.tonghua.community.module.asset.entity.AstAccount;
 import com.tonghua.community.module.asset.mapper.AstAccountMapper;
 import com.tonghua.community.module.asset.service.AssetOpsService;
@@ -20,6 +23,8 @@ import com.tonghua.community.module.catalog.entity.CourseSession;
 import com.tonghua.community.module.catalog.mapper.ClassTermMapper;
 import com.tonghua.community.module.catalog.mapper.CourseMapper;
 import com.tonghua.community.module.catalog.mapper.CourseSessionMapper;
+import com.tonghua.community.module.trade.api.dto.CouponBatchIssueReq;
+import com.tonghua.community.module.trade.api.dto.CouponClaimableVO;
 import com.tonghua.community.module.trade.api.dto.CouponIssueReq;
 import com.tonghua.community.module.trade.api.dto.DistributorAuditReq;
 import com.tonghua.community.module.trade.api.dto.OrderCreateReq;
@@ -61,7 +66,9 @@ import com.tonghua.community.module.trade.service.TradeBizService;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -69,6 +76,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * @author tonghua
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TradeBizServiceImpl implements TradeBizService {
@@ -111,6 +119,7 @@ public class TradeBizServiceImpl implements TradeBizService {
     private final CourseMapper courseMapper;
     private final AssetOpsService assetOpsService;
     private final AstAccountMapper assetAccountMapper;
+    private final AccountMapper accountMapper;
     private final BookingMapper bookingMapper;
     private final CourseSessionMapper courseSessionMapper;
 
@@ -152,6 +161,11 @@ public class TradeBizServiceImpl implements TradeBizService {
             if (term.getEnrollDeadline() != null && term.getEnrollDeadline().isBefore(LocalDateTime.now())) {
                 throw ErrorCode.TERM_NOT_ENROLLING.exception();
             }
+            // 公益/免费班期不走订单购买流程，应走课次预约接口
+            if (term.getPrice() == null || term.getPrice() == 0L) {
+                throw new org.dromara.common.core.exception.ServiceException(
+                    "公益班期请直接预约课次", ErrorCode.PARAM_INVALID.getCode());
+            }
             goodsAmount = term.getPrice() * qty;
         } else if ("GROUPBUY".equals(type)) {
             GroupbuyActivity activity = groupbuyActivityMapper.selectById(req.getBizId());
@@ -168,11 +182,29 @@ public class TradeBizServiceImpl implements TradeBizService {
         Coupon coupon = null;
         if (req.getCouponId() != null) {
             coupon = couponMapper.selectById(req.getCouponId());
-            if (coupon == null || !COUPON_UNUSED.equals(coupon.getStatus())
-                || !req.getAccountId().equals(coupon.getAccountId())
-                || coupon.getValidTo().isBefore(LocalDateTime.now())
-                || nvl(coupon.getThresholdAmount()) > goodsAmount) {
+            if (coupon == null || !req.getAccountId().equals(coupon.getAccountId())) {
                 throw ErrorCode.COUPON_INVALID.exception();
+            }
+            if (COUPON_LOCKED.equals(coupon.getStatus())) {
+                throw ErrorCode.COUPON_LOCKED.exception();
+            }
+            if (COUPON_USED.equals(coupon.getStatus())) {
+                throw ErrorCode.COUPON_USED.exception();
+            }
+            if (!COUPON_UNUSED.equals(coupon.getStatus())) {
+                throw ErrorCode.COUPON_INVALID.exception();
+            }
+            if (coupon.getValidTo() != null && !coupon.getValidTo().isAfter(LocalDateTime.now())) {
+                throw ErrorCode.COUPON_EXPIRED.exception();
+            }
+            if (nvl(coupon.getThresholdAmount()) > goodsAmount) {
+                throw ErrorCode.COUPON_THRESHOLD_NOT_MET.exception();
+            }
+            CouponTemplate template = couponTemplateMapper.selectById(coupon.getTemplateId());
+            String applyScope = template == null || StringUtils.isBlank(template.getApplyScope())
+                ? "ALL" : template.getApplyScope();
+            if (!couponScopeMatches(applyScope, type)) {
+                throw ErrorCode.COUPON_SCOPE_MISMATCH.exception();
             }
             if (coupon.getFaceValue() != null) {
                 couponDiscount = coupon.getFaceValue();
@@ -217,6 +249,50 @@ public class TradeBizServiceImpl implements TradeBizService {
                 .eq(Coupon::getId, coupon.getId()));
         }
         return order.getId();
+    }
+
+    /**
+     * 判断券适用范围是否覆盖订单类型。
+     *
+     * @param applyScope 券适用范围：ALL/COURSE/GROUPBUY/RECHARGE
+     * @param orderType  订单类型
+     * @return true 可用
+     */
+    private boolean couponScopeMatches(String applyScope, String orderType) {
+        if ("ALL".equals(applyScope)) {
+            return true;
+        }
+        if ("COURSE".equals(applyScope)) {
+            return ASSET_SINGLE.equals(orderType) || ASSET_CARD.equals(orderType)
+                || ASSET_MONTHLY.equals(orderType) || "TERM".equals(orderType);
+        }
+        return applyScope.equals(orderType);
+    }
+
+    /**
+     * 解析赠送券模板 ID，兼容逗号分隔与 JSON 数组两种存储形式。
+     *
+     * @param raw 模板 ID 原始文本
+     * @return 模板 ID 列表
+     */
+    private List<Long> parseCouponTemplateIds(String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>();
+        String text = raw.replace("[", "").replace("]", "").replace("\"", "");
+        for (String part : text.split(",")) {
+            String value = part.trim();
+            if (StringUtils.isBlank(value)) {
+                continue;
+            }
+            try {
+                ids.add(Long.parseLong(value));
+            } catch (NumberFormatException ignored) {
+                // 忽略非法模板 ID
+            }
+        }
+        return ids;
     }
 
     @Override
@@ -457,6 +533,9 @@ public class TradeBizServiceImpl implements TradeBizService {
         if (template == null || !"ENABLED".equals(template.getStatus())) {
             throw ErrorCode.COUPON_INVALID.exception();
         }
+        if (template.getValidTo() != null && !template.getValidTo().isAfter(LocalDateTime.now())) {
+            throw ErrorCode.COUPON_INVALID.exception();
+        }
         if (template.getTotalQty() != null && template.getIssuedQty() != null
             && template.getIssuedQty() >= template.getTotalQty()) {
             throw ErrorCode.COUPON_INVALID.exception();
@@ -479,11 +558,219 @@ public class TradeBizServiceImpl implements TradeBizService {
         coupon.setValidTo(to);
         coupon.setStatus(COUPON_UNUSED);
         coupon.setSource(StringUtils.isBlank(req.getSource()) ? "ISSUE" : req.getSource());
+        coupon.setBizRefId(req.getBizRefId());
         couponMapper.insert(coupon);
         couponTemplateMapper.update(null, Wrappers.<CouponTemplate>lambdaUpdate()
             .setSql("issued_qty = issued_qty + 1")
             .eq(CouponTemplate::getId, template.getId()));
         return coupon.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int issueCouponBatch(CouponBatchIssueReq req) {
+        CouponTemplate template = couponTemplateMapper.selectById(req.getTemplateId());
+        if (template == null || !"ENABLED".equals(template.getStatus())) {
+            throw ErrorCode.COUPON_INVALID.exception();
+        }
+        List<Long> accountIds = resolveTargetAccountIds(req);
+        if (accountIds.isEmpty()) {
+            return 0;
+        }
+        if (template.getTotalQty() != null) {
+            int issuedQty = template.getIssuedQty() == null ? 0 : template.getIssuedQty();
+            if (issuedQty + accountIds.size() > template.getTotalQty()) {
+                throw ErrorCode.COUPON_STOCK_NOT_ENOUGH.exception();
+            }
+        }
+        String source = StringUtils.isBlank(req.getSource()) ? "ISSUE" : req.getSource();
+        int count = 0;
+        for (Long accountId : accountIds) {
+            CouponIssueReq issueReq = new CouponIssueReq();
+            issueReq.setTemplateId(req.getTemplateId());
+            issueReq.setAccountId(accountId);
+            issueReq.setSource(source);
+            issueCoupon(issueReq);
+            count++;
+        }
+        log.info("[发券] 批量发券完成，模板ID：{}，目标账号数：{}，实际发放：{}",
+            req.getTemplateId(), accountIds.size(), count);
+        return count;
+    }
+
+    /**
+     * 解析批量发券的目标账号：指定账号优先，其次按社区或全部启用账号。
+     *
+     * @param req 批量发券请求
+     * @return 目标账号 ID 列表
+     */
+    private List<Long> resolveTargetAccountIds(CouponBatchIssueReq req) {
+        if (req.getAccountIds() != null && !req.getAccountIds().isEmpty()) {
+            return req.getAccountIds().stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        }
+        if (Boolean.TRUE.equals(req.getAllUsers())) {
+            return accountMapper.selectList(Wrappers.<Account>lambdaQuery()
+                    .eq(Account::getStatus, "ENABLED"))
+                .stream().map(Account::getId).toList();
+        }
+        if (req.getCommunityId() != null) {
+            return accountMapper.selectList(Wrappers.<Account>lambdaQuery()
+                    .eq(Account::getStatus, "ENABLED")
+                    .eq(Account::getCommunityId, req.getCommunityId()))
+                .stream().map(Account::getId).toList();
+        }
+        throw ErrorCode.PARAM_INVALID.exception();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long claimCoupon(Long templateId, Long accountId) {
+        CouponTemplate template = couponTemplateMapper.selectById(templateId);
+        Account account = accountMapper.selectById(accountId);
+        if (template == null || account == null || !"ENABLED".equals(template.getStatus())
+            || !Integer.valueOf(1).equals(template.getClaimFlag())) {
+            throw ErrorCode.COUPON_CLAIM_NOT_ALLOWED.exception();
+        }
+        if (template.getClaimCommunityId() != null
+            && !template.getClaimCommunityId().equals(account.getCommunityId())) {
+            throw ErrorCode.COUPON_COMMUNITY_LIMIT.exception();
+        }
+        if (isTemplateSoldOut(template)) {
+            throw ErrorCode.COUPON_STOCK_NOT_ENOUGH.exception();
+        }
+        int limit = template.getPerUserLimit() == null || template.getPerUserLimit() < 1
+            ? 1 : template.getPerUserLimit();
+        if (countTemplateCoupons(templateId, accountId) >= limit) {
+            throw ErrorCode.COUPON_CLAIM_LIMIT.exception();
+        }
+        CouponIssueReq issueReq = new CouponIssueReq();
+        issueReq.setTemplateId(templateId);
+        issueReq.setAccountId(accountId);
+        issueReq.setSource("CLAIM");
+        return issueCoupon(issueReq);
+    }
+
+    @Override
+    public List<CouponClaimableVO> listClaimable(Long accountId) {
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<CouponTemplate> templates = couponTemplateMapper.selectList(Wrappers.<CouponTemplate>lambdaQuery()
+            .eq(CouponTemplate::getClaimFlag, 1)
+            .eq(CouponTemplate::getStatus, "ENABLED")
+            .and(w -> w.isNull(CouponTemplate::getClaimCommunityId)
+                .or().eq(CouponTemplate::getClaimCommunityId, account.getCommunityId()))
+            .orderByAsc(CouponTemplate::getId));
+        List<CouponClaimableVO> result = new ArrayList<>();
+        for (CouponTemplate template : templates) {
+            if (template.getValidTo() != null && !template.getValidTo().isAfter(now)) {
+                continue;
+            }
+            int limit = template.getPerUserLimit() == null || template.getPerUserLimit() < 1
+                ? 1 : template.getPerUserLimit();
+            int claimed = (int) countTemplateCoupons(template.getId(), accountId);
+            CouponClaimableVO vo = new CouponClaimableVO();
+            vo.setTemplateId(template.getId());
+            vo.setName(template.getName());
+            vo.setCouponType(template.getCouponType());
+            vo.setFaceValue(template.getFaceValue());
+            vo.setDiscountRate(template.getDiscountRate());
+            vo.setThresholdAmount(template.getThresholdAmount());
+            vo.setApplyScope(template.getApplyScope());
+            vo.setGiftDesc(template.getGiftDesc());
+            vo.setValidDays(template.getValidDays());
+            vo.setValidTo(template.getValidTo());
+            vo.setPerUserLimit(limit);
+            vo.setClaimedQty(claimed);
+            vo.setClaimable(!isTemplateSoldOut(template) && claimed < limit);
+            result.add(vo);
+        }
+        return result;
+    }
+
+    @Override
+    public void issueNewUserCoupons(Long accountId) {
+        List<CouponTemplate> templates = couponTemplateMapper.selectList(Wrappers.<CouponTemplate>lambdaQuery()
+            .eq(CouponTemplate::getNewUserFlag, 1)
+            .eq(CouponTemplate::getStatus, "ENABLED"));
+        for (CouponTemplate template : templates) {
+            try {
+                if (isTemplateSoldOut(template) || countTemplateCoupons(template.getId(), accountId) > 0) {
+                    continue;
+                }
+                CouponIssueReq issueReq = new CouponIssueReq();
+                issueReq.setTemplateId(template.getId());
+                issueReq.setAccountId(accountId);
+                issueReq.setSource("REGISTER");
+                issueCoupon(issueReq);
+            } catch (Exception ex) {
+                log.warn("[新人券] 发放失败，模板ID：{}，账号：{}", template.getId(), accountId, ex);
+            }
+        }
+    }
+
+    @Override
+    public int issueInviteCoupons(Long inviterId, Long inviteeId) {
+        List<CouponTemplate> templates = couponTemplateMapper.selectList(Wrappers.<CouponTemplate>lambdaQuery()
+            .eq(CouponTemplate::getInviteFlag, 1)
+            .eq(CouponTemplate::getStatus, "ENABLED"));
+        int count = 0;
+        for (CouponTemplate template : templates) {
+            try {
+                if (isTemplateSoldOut(template)) {
+                    continue;
+                }
+                Long existed = couponMapper.selectCount(Wrappers.<Coupon>lambdaQuery()
+                    .eq(Coupon::getTemplateId, template.getId())
+                    .eq(Coupon::getAccountId, inviterId)
+                    .eq(Coupon::getSource, "INVITE")
+                    .eq(Coupon::getBizRefId, inviteeId));
+                if (existed != null && existed > 0) {
+                    continue;
+                }
+                CouponIssueReq issueReq = new CouponIssueReq();
+                issueReq.setTemplateId(template.getId());
+                issueReq.setAccountId(inviterId);
+                issueReq.setSource("INVITE");
+                issueReq.setBizRefId(inviteeId);
+                issueCoupon(issueReq);
+                count++;
+            } catch (Exception ex) {
+                log.warn("[邀请奖励] 发放失败，模板ID：{}，邀请人：{}，新用户：{}",
+                    template.getId(), inviterId, inviteeId, ex);
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 判断券模板是否已发放完。
+     *
+     * @param template 券模板
+     * @return 是否已发完
+     */
+    private boolean isTemplateSoldOut(CouponTemplate template) {
+        return template.getTotalQty() != null && template.getIssuedQty() != null
+            && template.getIssuedQty() >= template.getTotalQty();
+    }
+
+    /**
+     * 统计某账号已领取某模板的券数量。
+     *
+     * @param templateId 券模板
+     * @param accountId  账号
+     * @return 已领取数量
+     */
+    private long countTemplateCoupons(Long templateId, Long accountId) {
+        Long count = couponMapper.selectCount(Wrappers.<Coupon>lambdaQuery()
+            .eq(Coupon::getTemplateId, templateId)
+            .eq(Coupon::getAccountId, accountId));
+        return count == null ? 0 : count;
     }
 
     @Override
@@ -652,6 +939,19 @@ public class TradeBizServiceImpl implements TradeBizService {
             if (plan.getGiftBalance() != null && plan.getGiftBalance() > 0) {
                 assetOpsService.changeBalance(order.getAccountId(), plan.getGiftBalance(), "GIFT",
                     "ORDER", order.getId(), "充值赠送", "balance:GIFT:" + order.getId());
+            }
+            // 充值成功自动发放档位配置的赠送券，来源标记为充值
+            for (Long templateId : parseCouponTemplateIds(plan.getGiftCouponIds())) {
+                try {
+                    CouponIssueReq couponReq = new CouponIssueReq();
+                    couponReq.setTemplateId(templateId);
+                    couponReq.setAccountId(order.getAccountId());
+                    couponReq.setSource("RECHARGE");
+                    issueCoupon(couponReq);
+                } catch (Exception ex) {
+                    // 赠券为附加权益，发放失败不影响充值结果
+                    log.warn("充值赠送券发放失败，模板ID：{}，账号：{}", templateId, order.getAccountId(), ex);
+                }
             }
         } else if ("TERM".equals(type)) {
             Long termId = order.getTermId() != null ? order.getTermId() : order.getBizId();

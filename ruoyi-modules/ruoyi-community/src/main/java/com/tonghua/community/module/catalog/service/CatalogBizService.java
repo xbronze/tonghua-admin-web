@@ -103,4 +103,12 @@ public interface CatalogBizService {
      */
     List<ClassTermVO> listEnrollingTerms(Long communityId);
 
+    /**
+     * 查询某课程下的可报名班期（状态为 ENROLLING 且未过报名截止）。
+     *
+     * @param courseId 课程主键
+     * @return 班期列表，按开班日期升序
+     */
+    List<ClassTermVO> listTermsByCourseId(Long courseId);
+
 }

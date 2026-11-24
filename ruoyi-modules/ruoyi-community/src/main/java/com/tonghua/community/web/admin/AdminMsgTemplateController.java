@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.tonghua.community.module.notify.api.dto.MsgTemplateReq;
 import com.tonghua.community.module.notify.api.dto.MsgTemplateVO;
@@ -97,6 +98,22 @@ public class AdminMsgTemplateController extends BaseController {
     @DeleteMapping("/{id}")
     public R<Void> remove(@PathVariable Long id) {
         service.delete(id);
+        return R.ok();
+    }
+
+    /**
+     * 切换消息模板开关。
+     *
+     * @param id          模板主键
+     * @param enabledFlag 开关
+     * @return 操作结果
+     */
+    @SaCheckPermission("community:msg-template:edit")
+    @Log(title = "消息模板开关", businessType = BusinessType.UPDATE)
+    @PutMapping("/{id}/toggle")
+    public R<Void> toggleTemplate(@PathVariable Long id,
+                                  @RequestParam Integer enabledFlag) {
+        service.toggle(id, enabledFlag);
         return R.ok();
     }
 

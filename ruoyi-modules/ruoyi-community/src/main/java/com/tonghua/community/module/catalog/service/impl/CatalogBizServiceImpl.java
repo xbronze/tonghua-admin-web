@@ -34,6 +34,8 @@ import com.tonghua.community.module.catalog.service.CatalogBizService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -73,6 +75,13 @@ public class CatalogBizServiceImpl implements CatalogBizService {
     private final RescheduleApplyMapper rescheduleApplyMapper;
     private final BookingMapper bookingMapper;
 
+    /**
+     * 时刻仅精确到时分，秒与毫秒统一归零。
+     */
+    private static LocalTime truncateToMinute(LocalTime time) {
+        return time == null ? null : time.truncatedTo(ChronoUnit.MINUTES);
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateCourseStatus(Long id, String status) {
@@ -92,7 +101,10 @@ public class CatalogBizServiceImpl implements CatalogBizService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int generateSessions(SessionGenerateReq req) {
-        if (!req.getEndTime().isAfter(req.getStartTime())) {
+        // 时刻仅精确到时分，秒与毫秒统一归零
+        LocalTime startTime = truncateToMinute(req.getStartTime());
+        LocalTime endTime = truncateToMinute(req.getEndTime());
+        if (!endTime.isAfter(startTime)) {
             throw ErrorCode.CROSS_DAY_SESSION.exception();
         }
         if (req.getEndDate().isBefore(req.getStartDate())) {
@@ -121,7 +133,7 @@ public class CatalogBizServiceImpl implements CatalogBizService {
         while (!cursor.isAfter(req.getEndDate())) {
             if (weekdays.contains(cursor.getDayOfWeek().getValue())) {
                 assertNoConflict(req.getRoomId(), cursor,
-                    req.getStartTime(), req.getEndTime(), null);
+                    startTime, endTime, null);
                 CourseSession session = new CourseSession();
                 session.setCourseId(course.getId());
                 session.setTermId(req.getTermId());
@@ -129,8 +141,8 @@ public class CatalogBizServiceImpl implements CatalogBizService {
                 session.setRoomId(req.getRoomId());
                 session.setRoomName(roomName);
                 session.setSessionDate(cursor);
-                session.setStartTime(req.getStartTime());
-                session.setEndTime(req.getEndTime());
+                session.setStartTime(startTime);
+                session.setEndTime(endTime);
                 session.setCapacity(req.getCapacity());
                 session.setBooked(0);
                 session.setStatus(SESSION_OPEN);
@@ -143,8 +155,12 @@ public class CatalogBizServiceImpl implements CatalogBizService {
             cursor = cursor.plusDays(1);
         }
         if (term != null && !sessions.isEmpty()) {
+            // 课次总数按班期下实际有效课次重算（含此前已有课次），不能用本次批量数覆盖
+            Long liveCount = sessionMapper.selectCount(Wrappers.<CourseSession>lambdaQuery()
+                .eq(CourseSession::getTermId, term.getId())
+                .ne(CourseSession::getStatus, SESSION_CANCELLED));
             termMapper.update(null, Wrappers.<ClassTerm>lambdaUpdate()
-                .set(ClassTerm::getTotalSessions, sessions.size())
+                .set(ClassTerm::getTotalSessions, liveCount == null ? 0 : liveCount.intValue())
                 .eq(ClassTerm::getId, term.getId()));
         }
         return sessions.size();
@@ -271,8 +287,8 @@ public class CatalogBizServiceImpl implements CatalogBizService {
                 apply.getExpectStart(), apply.getExpectEnd(), session.getId());
             sessionMapper.update(null, Wrappers.<CourseSession>lambdaUpdate()
                 .set(CourseSession::getSessionDate, apply.getExpectDate())
-                .set(CourseSession::getStartTime, apply.getExpectStart())
-                .set(CourseSession::getEndTime, apply.getExpectEnd())
+                .set(CourseSession::getStartTime, truncateToMinute(apply.getExpectStart()))
+                .set(CourseSession::getEndTime, truncateToMinute(apply.getExpectEnd()))
                 .eq(CourseSession::getId, session.getId()));
         }
         rescheduleApplyMapper.update(null, Wrappers.<RescheduleApply>lambdaUpdate()
@@ -296,7 +312,12 @@ public class CatalogBizServiceImpl implements CatalogBizService {
         lqw.eq(Course::getStatus, STATUS_PUBLISHED);
         lqw.eq(req.getCommunityId() != null, Course::getCommunityId, req.getCommunityId());
         lqw.eq(StringUtils.isNotBlank(req.getCategory()), Course::getCategory, req.getCategory());
-        lqw.eq(StringUtils.isNotBlank(req.getAudience()), Course::getAudience, req.getAudience());
+        // 适合人群为多选逗号串存储；为空代表适合所有人群，筛选时也要命中
+        if (StringUtils.isNotBlank(req.getAudience())) {
+            lqw.and(w -> w.isNull(Course::getAudience)
+                .or().eq(Course::getAudience, "")
+                .or().apply("FIND_IN_SET({0}, audience)", req.getAudience()));
+        }
         lqw.eq(StringUtils.isNotBlank(req.getForm()), Course::getForm, req.getForm());
         lqw.like(StringUtils.isNotBlank(req.getName()), Course::getName, req.getName());
         lqw.orderByDesc(Course::getId);
@@ -317,12 +338,38 @@ public class CatalogBizServiceImpl implements CatalogBizService {
 
     @Override
     public List<ClassTermVO> listEnrollingTerms(Long communityId) {
-        return termMapper.selectVoList(Wrappers.<ClassTerm>lambdaQuery()
+        List<ClassTermVO> list = termMapper.selectVoList(Wrappers.<ClassTerm>lambdaQuery()
             .eq(communityId != null, ClassTerm::getCommunityId, communityId)
             .eq(ClassTerm::getStatus, TERM_ENROLLING)
             .and(w -> w.isNull(ClassTerm::getEnrollDeadline)
                 .or().gt(ClassTerm::getEnrollDeadline, LocalDateTime.now()))
             .orderByAsc(ClassTerm::getStartDate));
+        fillIsFree(list);
+        return list;
+    }
+
+    @Override
+    public List<ClassTermVO> listTermsByCourseId(Long courseId) {
+        List<ClassTermVO> list = termMapper.selectVoList(Wrappers.<ClassTerm>lambdaQuery()
+            .eq(ClassTerm::getCourseId, courseId)
+            .eq(ClassTerm::getStatus, TERM_ENROLLING)
+            .and(w -> w.isNull(ClassTerm::getEnrollDeadline)
+                .or().gt(ClassTerm::getEnrollDeadline, LocalDateTime.now()))
+            .orderByAsc(ClassTerm::getStartDate));
+        fillIsFree(list);
+        return list;
+    }
+
+    /**
+     * 批量填充 isFree（公益/免费班期 = price 为 null 或 0）。
+     */
+    private void fillIsFree(List<ClassTermVO> list) {
+        if (list == null) {
+            return;
+        }
+        for (ClassTermVO vo : list) {
+            vo.setIsFree(vo.getPrice() == null || vo.getPrice() == 0L);
+        }
     }
 
     /**

@@ -14,7 +14,11 @@ import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.trade.api.dto.GroupbuyActivityReq;
 import com.tonghua.community.module.trade.api.dto.GroupbuyActivityVO;
 import com.tonghua.community.module.trade.entity.GroupbuyActivity;
+import com.tonghua.community.module.trade.entity.GroupbuyGroup;
+import com.tonghua.community.module.trade.entity.GroupbuyOrder;
 import com.tonghua.community.module.trade.mapper.GroupbuyActivityMapper;
+import com.tonghua.community.module.trade.mapper.GroupbuyGroupMapper;
+import com.tonghua.community.module.trade.mapper.GroupbuyOrderMapper;
 import com.tonghua.community.module.trade.service.GroupbuyActivityService;
 
 /**
@@ -27,6 +31,8 @@ import com.tonghua.community.module.trade.service.GroupbuyActivityService;
 public class GroupbuyActivityServiceImpl implements GroupbuyActivityService {
 
     private final GroupbuyActivityMapper mapper;
+    private final GroupbuyGroupMapper groupMapper;
+    private final GroupbuyOrderMapper groupbuyOrderMapper;
 
     @Override
     public PageResult<GroupbuyActivityVO> page(GroupbuyActivityReq req, PageQuery pageQuery) {
@@ -77,7 +83,26 @@ public class GroupbuyActivityServiceImpl implements GroupbuyActivityService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertActivityUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验拼团活动无下游引用：拼团实例、拼团订单任一存在均禁止删除。
+     *
+     * @param id 活动主键
+     */
+    private void assertActivityUnused(Long id) {
+        Long groupCount = groupMapper.selectCount(Wrappers.<GroupbuyGroup>lambdaQuery()
+            .eq(GroupbuyGroup::getActivityId, id));
+        if (groupCount != null && groupCount > 0) {
+            throw ErrorCode.GROUPBUY_HAS_GROUP.exception();
+        }
+        Long orderCount = groupbuyOrderMapper.selectCount(Wrappers.<GroupbuyOrder>lambdaQuery()
+            .eq(GroupbuyOrder::getActivityId, id));
+        if (orderCount != null && orderCount > 0) {
+            throw ErrorCode.GROUPBUY_HAS_GROUP.exception();
+        }
     }
 
 }

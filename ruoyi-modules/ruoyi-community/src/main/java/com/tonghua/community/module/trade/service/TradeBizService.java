@@ -2,6 +2,8 @@ package com.tonghua.community.module.trade.service;
 
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.mybatis.core.page.PageQuery;
+import com.tonghua.community.module.trade.api.dto.CouponBatchIssueReq;
+import com.tonghua.community.module.trade.api.dto.CouponClaimableVO;
 import com.tonghua.community.module.trade.api.dto.CouponIssueReq;
 import com.tonghua.community.module.trade.api.dto.DistributorAuditReq;
 import com.tonghua.community.module.trade.api.dto.OrderCreateReq;
@@ -10,6 +12,8 @@ import com.tonghua.community.module.trade.api.dto.OrderVO;
 import com.tonghua.community.module.trade.api.dto.RefundAuditReq;
 import com.tonghua.community.module.trade.api.dto.WithdrawAuditReq;
 import com.tonghua.community.module.trade.api.dto.WithdrawSubmitReq;
+
+import java.util.List;
 
 /**
  * 交易业务服务。
@@ -74,6 +78,47 @@ public interface TradeBizService {
      * @return 用户券主键
      */
     Long issueCoupon(CouponIssueReq req);
+
+    /**
+     * 批量发放优惠券。
+     *
+     * @param req 批量发券请求
+     * @return 实际发放数量
+     */
+    int issueCouponBatch(CouponBatchIssueReq req);
+
+    /**
+     * 用户自助领取优惠券。
+     *
+     * @param templateId 券模板
+     * @param accountId  领取账号
+     * @return 用户券主键
+     */
+    Long claimCoupon(Long templateId, Long accountId);
+
+    /**
+     * 查询当前用户可领取的券模板。
+     *
+     * @param accountId 账号
+     * @return 可领取列表
+     */
+    List<CouponClaimableVO> listClaimable(Long accountId);
+
+    /**
+     * 新用户注册自动发放新人券。
+     *
+     * @param accountId 新账号
+     */
+    void issueNewUserCoupons(Long accountId);
+
+    /**
+     * 邀请新人奖励：给邀请人发放邀请券。
+     *
+     * @param inviterId 邀请人
+     * @param inviteeId 新注册用户
+     * @return 发放数量
+     */
+    int issueInviteCoupons(Long inviterId, Long inviteeId);
 
     /**
      * 提交提现申请。

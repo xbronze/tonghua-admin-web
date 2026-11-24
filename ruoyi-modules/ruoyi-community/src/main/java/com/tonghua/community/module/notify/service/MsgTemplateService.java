@@ -50,4 +50,12 @@ public interface MsgTemplateService {
      * @param id 主键
      */
     void delete(Long id);
+
+    /**
+     * 切换模板开关。
+     *
+     * @param id          模板主键
+     * @param enabledFlag 开关
+     */
+    void toggle(Long id, Integer enabledFlag);
 }

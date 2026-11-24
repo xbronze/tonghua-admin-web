@@ -197,6 +197,10 @@ xss:
   excludeUrls:
     - /system/notice
     - /warm-flow/save-json
+    # 课程详情为富文本，包含 HTML 标签与图片，不能被 XSS 过滤器清洗
+    - /api/admin/course
+    # 消息详情为富文本，同理排除
+    - /api/admin/msg-info
 
 --- # 分布式锁 lock4j 全局配置
 lock4j:

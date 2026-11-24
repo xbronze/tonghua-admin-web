@@ -42,11 +42,6 @@ public class AssetProductVO implements Serializable {
     private String assetType;
 
     /**
-     * 适用课程范围
-     */
-    private String courseScope;
-
-    /**
      * 总次数
      */
     private Integer totalQty;
@@ -70,11 +65,6 @@ public class AssetProductVO implements Serializable {
      * 状态：ON_SALE/OFF_SALE
      */
     private String status;
-
-    /**
-     * 排序
-     */
-    private Integer sortNo;
 
     /**
      * 购买须知

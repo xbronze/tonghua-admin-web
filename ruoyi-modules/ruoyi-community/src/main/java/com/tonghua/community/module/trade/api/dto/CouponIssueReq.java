@@ -30,8 +30,13 @@ public class CouponIssueReq implements Serializable {
     private Long accountId;
 
     /**
-     * 来源：RECHARGE/ISSUE/ACTIVITY
+     * 来源：RECHARGE/ISSUE/ACTIVITY/CLAIM/REGISTER/INVITE
      */
     private String source;
+
+    /**
+     * 业务关联 ID（邀请奖励为新用户账号 ID）
+     */
+    private Long bizRefId;
 
 }

@@ -53,7 +53,7 @@ public class Course extends ThBaseEntity {
     private String form;
 
     /**
-     * 适合人群（字典 course_audience）
+     * 适合人群（字典 course_audience，多选逗号分隔，如 CHILD,ADULT；为空表示适合所有人群）
      */
     private String audience;
 

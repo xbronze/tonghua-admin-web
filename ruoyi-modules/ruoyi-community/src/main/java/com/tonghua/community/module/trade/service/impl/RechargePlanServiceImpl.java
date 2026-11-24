@@ -13,7 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.trade.api.dto.RechargePlanReq;
 import com.tonghua.community.module.trade.api.dto.RechargePlanVO;
+import com.tonghua.community.module.trade.entity.Order;
 import com.tonghua.community.module.trade.entity.RechargePlan;
+import com.tonghua.community.module.trade.mapper.OrderMapper;
 import com.tonghua.community.module.trade.mapper.RechargePlanMapper;
 import com.tonghua.community.module.trade.service.RechargePlanService;
 
@@ -27,6 +29,7 @@ import com.tonghua.community.module.trade.service.RechargePlanService;
 public class RechargePlanServiceImpl implements RechargePlanService {
 
     private final RechargePlanMapper mapper;
+    private final OrderMapper orderMapper;
 
     @Override
     public PageResult<RechargePlanVO> page(RechargePlanReq req, PageQuery pageQuery) {
@@ -76,7 +79,22 @@ public class RechargePlanServiceImpl implements RechargePlanService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertPlanUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验充值套餐无下游订单，已产生订单的套餐禁止删除。
+     *
+     * @param id 套餐主键
+     */
+    private void assertPlanUnused(Long id) {
+        Long orderCount = orderMapper.selectCount(Wrappers.<Order>lambdaQuery()
+            .eq(Order::getOrderType, "RECHARGE")
+            .eq(Order::getBizId, id));
+        if (orderCount != null && orderCount > 0) {
+            throw ErrorCode.RECHARGE_PLAN_IN_USE.exception();
+        }
     }
 
 }

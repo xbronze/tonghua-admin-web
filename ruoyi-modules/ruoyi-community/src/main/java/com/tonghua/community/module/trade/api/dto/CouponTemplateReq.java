@@ -78,6 +78,36 @@ public class CouponTemplateReq implements Serializable {
     private String applyScope;
 
     /**
+     * 赠品说明（赠品券使用）
+     */
+    private String giftDesc;
+
+    /**
+     * 是否开放用户自助领取：0否 1是
+     */
+    private Integer claimFlag;
+
+    /**
+     * 是否新用户注册自动发放：0否 1是
+     */
+    private Integer newUserFlag;
+
+    /**
+     * 是否邀请新人奖励券：0否 1是
+     */
+    private Integer inviteFlag;
+
+    /**
+     * 每人限领数量（自助领取）
+     */
+    private Integer perUserLimit;
+
+    /**
+     * 限定可领取社区；空不限
+     */
+    private Long claimCommunityId;
+
+    /**
      * 发放总量
      */
     private Integer totalQty;

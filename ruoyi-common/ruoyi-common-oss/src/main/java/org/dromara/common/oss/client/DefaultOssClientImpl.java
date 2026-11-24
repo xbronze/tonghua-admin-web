@@ -62,7 +62,10 @@ public class DefaultOssClientImpl extends AbstractOssClientImpl {
             .endpointOverride(URI.create(endpointUrl))
             .region(region)
             .forcePathStyle(usePathStyleAccess)
-            .serviceConfiguration(S3Configuration.builder().build())
+            .serviceConfiguration(S3Configuration.builder()
+                // 阿里云 OSS 等兼容 S3 的存储不支持 aws-chunked 传输编码，关闭后使用普通签名上传
+                .chunkedEncodingEnabled(false)
+                .build())
             .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
             .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
             .httpClient(

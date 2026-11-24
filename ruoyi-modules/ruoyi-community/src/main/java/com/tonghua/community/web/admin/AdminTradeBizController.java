@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.tonghua.community.module.trade.api.dto.CouponBatchIssueReq;
 import com.tonghua.community.module.trade.api.dto.CouponIssueReq;
 import com.tonghua.community.module.trade.api.dto.DistributorAuditReq;
 import com.tonghua.community.module.trade.api.dto.RefundAuditReq;
@@ -73,6 +74,19 @@ public class AdminTradeBizController extends BaseController {
     @PostMapping("/coupon/issue")
     public R<Long> issueCoupon(@Validated @RequestBody CouponIssueReq req) {
         return R.ok(tradeBizService.issueCoupon(req));
+    }
+
+    /**
+     * 批量发放优惠券。
+     *
+     * @param req 批量发券请求
+     * @return 实际发放数量
+     */
+    @SaCheckPermission("community:coupon:issue")
+    @Log(title = "批量发放优惠券", businessType = BusinessType.INSERT)
+    @PostMapping("/coupon/issue-batch")
+    public R<Integer> issueCouponBatch(@Validated @RequestBody CouponBatchIssueReq req) {
+        return R.ok(tradeBizService.issueCouponBatch(req));
     }
 
     /**

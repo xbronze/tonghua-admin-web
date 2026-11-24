@@ -32,8 +32,9 @@ CREATE TABLE IF NOT EXISTS th_sys_community (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_community_code (community_code),
-  UNIQUE KEY uk_name (name),
+  -- 逻辑删除后允许重建同名/同编码社区，唯一性由应用层查重保证
+  KEY idx_community_code (community_code),
+  KEY idx_name (name),
   KEY idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='社区（站点）';
 
@@ -62,9 +63,11 @@ CREATE TABLE IF NOT EXISTS th_sys_account (
   openid VARCHAR(64) NOT NULL COMMENT '微信 openid',
   unionid VARCHAR(64) DEFAULT NULL COMMENT '微信 unionid',
   real_name VARCHAR(32) DEFAULT NULL COMMENT '真实姓名',
+  avatar_url VARCHAR(512) DEFAULT NULL COMMENT '头像URL',
   phone VARCHAR(20) NOT NULL COMMENT '手机号（账号唯一标识，出参脱敏）',
   password VARCHAR(128) NOT NULL COMMENT '密码（BCrypt 加密）',
   community_id BIGINT UNSIGNED NOT NULL COMMENT '所属社区（注册后不可自行更改）',
+  inviter_id BIGINT UNSIGNED DEFAULT NULL COMMENT '邀请人账号ID',
   status VARCHAR(16) NOT NULL DEFAULT 'ENABLED' COMMENT '状态：ENABLED/DISABLED',
   register_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '注册时间',
   last_login_at DATETIME DEFAULT NULL COMMENT '最近登录时间',
@@ -76,7 +79,8 @@ CREATE TABLE IF NOT EXISTS th_sys_account (
   PRIMARY KEY (id),
   UNIQUE KEY uk_openid (openid),
   UNIQUE KEY uk_phone (phone),
-  KEY idx_community_status (community_id, status)
+  KEY idx_community_status (community_id, status),
+  KEY idx_inviter (inviter_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='居民账号';
 
 -- ----------------------------
@@ -135,7 +139,8 @@ CREATE TABLE IF NOT EXISTS th_sys_teacher (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_account (account_id),
+  -- 逻辑删除后允许同账号重建老师档案，唯一性由应用层查重保证
+  KEY idx_account (account_id),
   KEY idx_community_status (community_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='老师档案';
 
@@ -189,7 +194,8 @@ CREATE TABLE IF NOT EXISTS th_sys_config_param (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_param_key (param_key),
+  -- 逻辑删除后允许重建同键参数，唯一性由应用层查重保证
+  KEY idx_param_key (param_key),
   KEY idx_group (group_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='业务参数';
 
@@ -296,10 +302,10 @@ CREATE TABLE IF NOT EXISTS th_biz_course_session (
   status VARCHAR(16) NOT NULL DEFAULT 'OPEN' COMMENT '状态：OPEN/FULL/CANCELLED/FINISHED',
   seq_no INT DEFAULT NULL COMMENT '班期内课次序号（第 n 次）',
   slot_key VARCHAR(32) GENERATED ALWAYS AS (
-    CASE WHEN status IN ('OPEN','FULL')
+    CASE WHEN status IN ('OPEN','FULL') AND del_flag = 0
          THEN CONCAT(session_date, '#', start_time)
          ELSE NULL END
-  ) STORED COMMENT '生成列：场地在读时段键，取消后自动释放',
+  ) STORED COMMENT '生成列：场地在读时段键，取消或删除后自动释放',
   cancel_reason VARCHAR(255) DEFAULT NULL COMMENT '取消原因',
   del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -465,13 +471,11 @@ CREATE TABLE IF NOT EXISTS th_biz_asset_product (
   community_id BIGINT UNSIGNED DEFAULT NULL COMMENT '适用社区；NULL 表示全部社区',
   name VARCHAR(64) NOT NULL COMMENT '商品名称',
   asset_type VARCHAR(16) NOT NULL COMMENT '类型：CARD/MONTHLY/SINGLE',
-  course_scope JSON DEFAULT NULL COMMENT '适用课程范围（课程 ID 数组或分类）',
   total_qty INT NOT NULL COMMENT '总次数；SINGLE 恒为 1；MONTHLY 为 0',
   valid_days INT NOT NULL COMMENT '有效天数（自支付成功起算）',
   daily_limit INT DEFAULT NULL COMMENT '月卡每日可约节数；其他类型为 NULL',
   price BIGINT NOT NULL COMMENT '售价（分）',
   status VARCHAR(16) NOT NULL DEFAULT 'ON_SALE' COMMENT '状态：ON_SALE/OFF_SALE',
-  sort_no INT NOT NULL DEFAULT 0 COMMENT '排序',
   remark VARCHAR(255) DEFAULT NULL COMMENT '购买须知',
   del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -595,6 +599,12 @@ CREATE TABLE IF NOT EXISTS th_biz_coupon_template (
   valid_from DATETIME DEFAULT NULL COMMENT '固定有效期起',
   valid_to DATETIME DEFAULT NULL COMMENT '固定有效期止',
   apply_scope VARCHAR(32) NOT NULL DEFAULT 'ALL' COMMENT '适用范围：ALL/COURSE/GROUPBUY/RECHARGE',
+  gift_desc VARCHAR(255) DEFAULT NULL COMMENT '赠品说明，赠品券使用',
+  claim_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否开放用户自助领取：0否 1是',
+  new_user_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否新用户注册自动发放：0否 1是',
+  invite_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否邀请新人奖励券：0否 1是',
+  per_user_limit INT NOT NULL DEFAULT 1 COMMENT '每人限领数量（自助领取）',
+  claim_community_id BIGINT UNSIGNED DEFAULT NULL COMMENT '限定可领取社区；NULL 不限',
   total_qty INT DEFAULT NULL COMMENT '发放总量；NULL 不限',
   issued_qty INT NOT NULL DEFAULT 0 COMMENT '已发放数',
   status VARCHAR(16) NOT NULL DEFAULT 'ENABLED' COMMENT '状态：ENABLED/DISABLED',
@@ -621,11 +631,13 @@ CREATE TABLE IF NOT EXISTS th_biz_coupon (
   status VARCHAR(16) NOT NULL DEFAULT 'UNUSED' COMMENT '状态：UNUSED/LOCKED/USED/EXPIRED/VOID',
   locked_order_no VARCHAR(32) DEFAULT NULL COMMENT '锁定的订单号',
   used_at DATETIME DEFAULT NULL COMMENT '使用时间',
-  source VARCHAR(16) DEFAULT NULL COMMENT '来源：RECHARGE/ISSUE/ACTIVITY',
+  source VARCHAR(16) DEFAULT NULL COMMENT '来源：RECHARGE/ISSUE/ACTIVITY/CLAIM/REGISTER/INVITE',
+  biz_ref_id BIGINT UNSIGNED DEFAULT NULL COMMENT '业务关联ID（邀请奖励为新用户账号ID）',
   del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
+  KEY idx_template_account (template_id, account_id),
   UNIQUE KEY uk_coupon_no (coupon_no),
   KEY idx_account_status (account_id, status, valid_to),
   KEY idx_template (template_id)
@@ -950,7 +962,8 @@ CREATE TABLE IF NOT EXISTS th_msg_template (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_event_code (event_code),
+  -- 逻辑删除后允许重建同事件码模板，唯一性由应用层查重保证
+  KEY idx_event_code (event_code),
   KEY idx_enabled (enabled_flag)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='消息模板与开关';
 
@@ -998,6 +1011,49 @@ CREATE TABLE IF NOT EXISTS th_msg_send_log (
   KEY idx_status_retry (status, retry_count),
   KEY idx_receiver (receiver_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='订阅消息发送日志';
+
+-- 3.7.3+ 消息主表（公告/消息统一模型，替代 th_msg_message；配套补丁：桐花社区-消息中心重构.sql）
+CREATE TABLE IF NOT EXISTS th_msg_info (
+  id BIGINT UNSIGNED NOT NULL COMMENT '主键（雪花ID）',
+  msg_type VARCHAR(16) NOT NULL COMMENT '信息类型：NOTICE公告/MESSAGE消息',
+  title VARCHAR(200) NOT NULL COMMENT '标题',
+  content LONGTEXT DEFAULT NULL COMMENT '详情（富文本）',
+  scope_type VARCHAR(16) NOT NULL DEFAULT 'USERS' COMMENT '发送范围：ALL全部居民/COMMUNITY指定社区/USERS指定居民',
+  community_id BIGINT UNSIGNED DEFAULT NULL COMMENT '社区ID（scope_type=COMMUNITY 时必填）',
+  important_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否重要信息（同范围内仅一条，展示在首页跑马灯）',
+  top_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否置顶（可多条）',
+  send_time DATETIME DEFAULT NULL COMMENT '定时发送时间（空为立即发布）',
+  publish_time DATETIME DEFAULT NULL COMMENT '实际发布时间',
+  status VARCHAR(16) NOT NULL DEFAULT 'DRAFT' COMMENT '状态：DRAFT草稿/PENDING待发布/PUBLISHED已发布/REVOKED已撤回',
+  biz_type VARCHAR(32) DEFAULT NULL COMMENT '业务类型（个人系统消息使用，如 COUPON）',
+  biz_id BIGINT UNSIGNED DEFAULT NULL COMMENT '业务ID',
+  jump_url VARCHAR(255) DEFAULT NULL COMMENT '跳转地址（小程序页面路径）',
+  dedupe_key VARCHAR(128) DEFAULT NULL COMMENT '个人系统消息去重键 {event}:{biz_id}:{account_id}',
+  del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (id),
+  -- 个人系统消息删除后允许同事件重发，唯一性由应用层查重保证
+  KEY idx_dedupe (dedupe_key),
+  KEY idx_status_send (status, send_time),
+  KEY idx_community (community_id),
+  KEY idx_publish (status, publish_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='消息主表（公告/消息）';
+
+-- 3.7.3+ 消息接收记录表（id 自增仅为兼容 SQL 迁移；应用写入仍使用雪花ID）
+CREATE TABLE IF NOT EXISTS th_msg_info_receiver (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
+  message_id BIGINT UNSIGNED NOT NULL COMMENT '消息ID',
+  account_id BIGINT UNSIGNED NOT NULL COMMENT '接收居民账号ID',
+  read_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否已读：0未读 1已读',
+  read_at DATETIME DEFAULT NULL COMMENT '阅读时间',
+  del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_msg_account (message_id, account_id),
+  KEY idx_account_read (account_id, read_flag)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='消息接收记录';
 
 -- 3.7.4 需求采集活动
 CREATE TABLE IF NOT EXISTS th_biz_collect_activity (
@@ -1060,7 +1116,8 @@ CREATE TABLE IF NOT EXISTS th_biz_stat_daily (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_date_community (stat_date, community_id)
+  -- 日报行可被删除后由统计任务重建，唯一性由应用层 select-then-write 保证
+  KEY idx_date_community (stat_date, community_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='经营日报';
 
 -- 3.7.7 公益服务日报
@@ -1076,8 +1133,29 @@ CREATE TABLE IF NOT EXISTS th_biz_stat_public_daily (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_date_community (stat_date, community_id)
+  -- 日报行可被删除后由统计任务重建，唯一性由应用层 select-then-write 保证
+  KEY idx_date_community (stat_date, community_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='公益服务日报';
+
+-- =====================================================================
+-- 存量库变更脚本（逻辑删除与唯一键兼容，已在上方建表语句中同步更新）
+-- =====================================================================
+-- 1. 场地时段键生成列：删除（del_flag=1）的课次同样释放场地时段
+ALTER TABLE th_biz_course_session
+  MODIFY COLUMN slot_key VARCHAR(32) GENERATED ALWAYS AS (
+    CASE WHEN status IN ('OPEN','FULL') AND del_flag = 0
+         THEN CONCAT(session_date, '#', start_time)
+         ELSE NULL END
+  ) STORED COMMENT '生成列：场地在读时段键，取消或删除后自动释放';
+-- 2. 以下表支持逻辑删除后按原自然键重建，唯一键降级为普通索引，唯一性由应用层查重保证
+ALTER TABLE th_sys_community DROP INDEX uk_community_code, ADD KEY idx_community_code (community_code);
+ALTER TABLE th_sys_community DROP INDEX uk_name, ADD KEY idx_name (name);
+ALTER TABLE th_sys_teacher DROP INDEX uk_account, ADD KEY idx_account (account_id);
+ALTER TABLE th_biz_config_param DROP INDEX uk_param_key, ADD KEY idx_param_key (param_key);
+ALTER TABLE th_msg_template DROP INDEX uk_event_code, ADD KEY idx_event_code (event_code);
+ALTER TABLE th_msg_info DROP INDEX uk_dedupe, ADD KEY idx_dedupe (dedupe_key);
+ALTER TABLE th_biz_stat_daily DROP INDEX uk_date_community, ADD KEY idx_date_community (stat_date, community_id);
+ALTER TABLE th_biz_stat_public_daily DROP INDEX uk_date_community, ADD KEY idx_date_community (stat_date, community_id);
 
 -- =====================================================================
 -- 脚本结束：共 46 张表

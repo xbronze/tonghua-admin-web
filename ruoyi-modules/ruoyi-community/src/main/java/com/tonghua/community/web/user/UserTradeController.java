@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.tonghua.community.module.trade.api.dto.AssetProductReq;
 import com.tonghua.community.module.trade.api.dto.AssetProductVO;
+import com.tonghua.community.module.trade.api.dto.CouponClaimableVO;
 import com.tonghua.community.module.trade.api.dto.CouponReq;
 import com.tonghua.community.module.trade.api.dto.CouponVO;
 import com.tonghua.community.module.trade.api.dto.GroupbuyActivityReq;
@@ -33,6 +34,8 @@ import com.tonghua.community.module.trade.service.AssetProductService;
 import com.tonghua.community.module.trade.service.CouponService;
 import com.tonghua.community.module.trade.service.GroupbuyActivityService;
 import com.tonghua.community.module.trade.service.RechargePlanService;
+
+import java.util.List;
 import com.tonghua.community.module.trade.service.TradeBizService;
 
 /**
@@ -172,6 +175,27 @@ public class UserTradeController extends BaseController {
         // 仅查询本人优惠券
         req.setAccountId(ResidentLoginHelper.requireAccountId());
         return R.ok(couponService.page(req, pageQuery));
+    }
+
+    /**
+     * 可领取的优惠券列表。
+     *
+     * @return 可领取券模板
+     */
+    @GetMapping("/coupon/claimable")
+    public R<List<CouponClaimableVO>> claimableCoupons() {
+        return R.ok(tradeBizService.listClaimable(ResidentLoginHelper.requireAccountId()));
+    }
+
+    /**
+     * 用户自助领取优惠券。
+     *
+     * @param templateId 券模板
+     * @return 用户券主键
+     */
+    @PostMapping("/coupon/claim/{templateId}")
+    public R<Long> claimCoupon(@PathVariable Long templateId) {
+        return R.ok(tradeBizService.claimCoupon(templateId, ResidentLoginHelper.requireAccountId()));
     }
 
 }

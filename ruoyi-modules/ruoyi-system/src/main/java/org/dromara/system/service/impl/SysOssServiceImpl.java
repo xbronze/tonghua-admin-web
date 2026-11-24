@@ -237,10 +237,11 @@ public class SysOssServiceImpl implements ISysOssService, OssService {
         String originalfileName = file.getOriginalFilename();
         String suffix = StringUtils.substring(originalfileName, originalfileName.lastIndexOf("."), originalfileName.length());
         OssClient instance = OssFactory.instance();
-        String pathKey = instance.buildPathKey(originalfileName);
+        ossExt = ossExt == null ? new SysOssExt() : ossExt;
+        // 业务类型作为对象键前缀，用于区分课程封面、课程详情图、用户头像等存储目录
+        String pathKey = instance.buildPathKey(ossExt.getBizType(), originalfileName);
         try (InputStream inputStream = file.getInputStream()) {
             PutObjectResult result = instance.upload(pathKey, inputStream, file.getSize(), Options.builder().setContentType(file.getContentType()));
-            ossExt = ossExt == null ? new SysOssExt() : ossExt;
             ossExt.setFileSize(file.getSize());
             ossExt.setContentType(file.getContentType());
             // 保存文件信息
@@ -264,9 +265,10 @@ public class SysOssServiceImpl implements ISysOssService, OssService {
         String originalfileName = file.getName();
         String suffix = StringUtils.substring(originalfileName, originalfileName.lastIndexOf("."), originalfileName.length());
         OssClient instance = OssFactory.instance();
-        String pathKey = instance.buildPathKey(originalfileName);
-        PutObjectResult result = instance.upload(pathKey, file, Options.builder().setContentType(FileUtils.getMimeType(file.toPath())));
         SysOssExt ext1 = ossExt == null ? new SysOssExt() : ossExt;
+        // 业务类型作为对象键前缀，用于区分课程封面、课程详情图、用户头像等存储目录
+        String pathKey = instance.buildPathKey(ext1.getBizType(), originalfileName);
+        PutObjectResult result = instance.upload(pathKey, file, Options.builder().setContentType(FileUtils.getMimeType(file.toPath())));
         ext1.setFileSize(result.size());
         // 保存文件信息
         return buildResultEntity(originalfileName, suffix, instance.clientId(), result, ext1);

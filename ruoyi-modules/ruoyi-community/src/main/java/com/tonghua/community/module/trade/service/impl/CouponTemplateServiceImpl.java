@@ -13,9 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.module.trade.api.dto.CouponTemplateReq;
 import com.tonghua.community.module.trade.api.dto.CouponTemplateVO;
+import com.tonghua.community.module.trade.entity.Coupon;
 import com.tonghua.community.module.trade.entity.CouponTemplate;
+import com.tonghua.community.module.trade.mapper.CouponMapper;
 import com.tonghua.community.module.trade.mapper.CouponTemplateMapper;
 import com.tonghua.community.module.trade.service.CouponTemplateService;
+
+import java.math.BigDecimal;
 
 /**
  * 券模板服务实现。
@@ -27,6 +31,7 @@ import com.tonghua.community.module.trade.service.CouponTemplateService;
 public class CouponTemplateServiceImpl implements CouponTemplateService {
 
     private final CouponTemplateMapper mapper;
+    private final CouponMapper couponMapper;
 
     @Override
     public PageResult<CouponTemplateVO> page(CouponTemplateReq req, PageQuery pageQuery) {
@@ -52,6 +57,7 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long create(CouponTemplateReq req) {
+        validate(req);
         CouponTemplate entity = MapstructUtils.convert(req, CouponTemplate.class);
         entity.setId(null);
         mapper.insert(entity);
@@ -61,6 +67,7 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void update(CouponTemplateReq req) {
+        validate(req);
         CouponTemplate existing = mapper.selectById(req.getId());
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
@@ -77,7 +84,51 @@ public class CouponTemplateServiceImpl implements CouponTemplateService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertTemplateUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验券模板已无发放记录，已发放过券的模板禁止删除。
+     *
+     * @param id 模板主键
+     */
+    private void assertTemplateUnused(Long id) {
+        Long issuedCount = couponMapper.selectCount(Wrappers.<Coupon>lambdaQuery()
+            .eq(Coupon::getTemplateId, id));
+        if (issuedCount != null && issuedCount > 0) {
+            throw ErrorCode.COUPON_TEMPLATE_HAS_ISSUE.exception();
+        }
+    }
+
+    /**
+     * 按券类型校验必填信息，避免配置出无法使用的券。
+     *
+     * @param req 券模板请求
+     */
+    private void validate(CouponTemplateReq req) {
+        String type = req.getCouponType();
+        if ("FULL_CUT".equals(type)) {
+            if (req.getFaceValue() == null || req.getFaceValue() <= 0) {
+                throw ErrorCode.COUPON_TEMPLATE_INVALID.exception();
+            }
+        } else if ("DISCOUNT".equals(type)) {
+            if (req.getDiscountRate() == null
+                || req.getDiscountRate().compareTo(BigDecimal.ZERO) <= 0
+                || req.getDiscountRate().compareTo(BigDecimal.ONE) >= 0) {
+                throw ErrorCode.COUPON_TEMPLATE_INVALID.exception();
+            }
+        } else if ("GIFT".equals(type)) {
+            if (StringUtils.isBlank(req.getGiftDesc())) {
+                throw ErrorCode.COUPON_TEMPLATE_INVALID.exception();
+            }
+        } else {
+            throw ErrorCode.COUPON_TEMPLATE_INVALID.exception();
+        }
+        if (Integer.valueOf(1).equals(req.getClaimFlag())
+            && req.getPerUserLimit() != null && req.getPerUserLimit() < 1) {
+            throw ErrorCode.COUPON_TEMPLATE_INVALID.exception();
+        }
     }
 
 }

@@ -47,6 +47,11 @@ public class ResidentLoginVO implements Serializable {
     private String realName;
 
     /**
+     * 头像URL
+     */
+    private String avatarUrl;
+
+    /**
      * 所属社区
      */
     private Long communityId;

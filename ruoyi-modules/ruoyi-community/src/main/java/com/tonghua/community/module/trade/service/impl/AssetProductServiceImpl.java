@@ -11,11 +11,17 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.catalog.entity.CourseCard;
+import com.tonghua.community.module.catalog.mapper.CourseCardMapper;
 import com.tonghua.community.module.trade.api.dto.AssetProductReq;
 import com.tonghua.community.module.trade.api.dto.AssetProductVO;
 import com.tonghua.community.module.trade.entity.AssetProduct;
+import com.tonghua.community.module.trade.entity.Order;
 import com.tonghua.community.module.trade.mapper.AssetProductMapper;
+import com.tonghua.community.module.trade.mapper.OrderMapper;
 import com.tonghua.community.module.trade.service.AssetProductService;
+
+import java.util.List;
 
 /**
  * 卡种商品服务实现。
@@ -31,6 +37,8 @@ public class AssetProductServiceImpl implements AssetProductService {
     private static final String TYPE_SINGLE = "SINGLE";
 
     private final AssetProductMapper mapper;
+    private final CourseCardMapper courseCardMapper;
+    private final OrderMapper orderMapper;
 
     @Override
     public PageResult<AssetProductVO> page(AssetProductReq req, PageQuery pageQuery) {
@@ -39,7 +47,6 @@ public class AssetProductServiceImpl implements AssetProductService {
         lqw.eq(StringUtils.isNotBlank(req.getAssetType()), AssetProduct::getAssetType, req.getAssetType());
         lqw.eq(StringUtils.isNotBlank(req.getStatus()), AssetProduct::getStatus, req.getStatus());
         lqw.like(StringUtils.isNotBlank(req.getName()), AssetProduct::getName, req.getName());
-        lqw.orderByAsc(AssetProduct::getSortNo);
         lqw.orderByDesc(AssetProduct::getId);
         Page<AssetProductVO> page = mapper.selectVoPage(pageQuery.build(), lqw);
         return PageResult.build(page.getRecords(), page.getTotal());
@@ -84,7 +91,27 @@ public class AssetProductServiceImpl implements AssetProductService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertProductUnused(id);
         mapper.deleteById(id);
+    }
+
+    /**
+     * 校验卡种商品无下游引用：课程卡配置、权益类订单任一关联均禁止删除。
+     *
+     * @param id 商品主键
+     */
+    private void assertProductUnused(Long id) {
+        Long cardCount = courseCardMapper.selectCount(Wrappers.<CourseCard>lambdaQuery()
+            .eq(CourseCard::getProductId, id));
+        if (cardCount != null && cardCount > 0) {
+            throw ErrorCode.ASSET_PRODUCT_IN_USE.exception();
+        }
+        Long orderCount = orderMapper.selectCount(Wrappers.<Order>lambdaQuery()
+            .in(Order::getOrderType, List.of(TYPE_CARD, TYPE_MONTHLY, TYPE_SINGLE))
+            .eq(Order::getBizId, id));
+        if (orderCount != null && orderCount > 0) {
+            throw ErrorCode.ASSET_PRODUCT_IN_USE.exception();
+        }
     }
 
     /**
@@ -104,13 +131,12 @@ public class AssetProductServiceImpl implements AssetProductService {
         String type = req.getAssetType().toUpperCase();
         req.setAssetType(type);
         if (TYPE_SINGLE.equals(type)) {
-            if (req.getTotalQty() == null || req.getTotalQty() != 1) {
-                throw ErrorCode.ASSET_PRODUCT_INVALID.exception("单次课总次数必须为 1");
-            }
-            if (req.getDailyLimit() != null && req.getDailyLimit() > 0) {
-                throw ErrorCode.ASSET_PRODUCT_INVALID.exception("单次课不支持设置每日上限");
-            }
+            // 单次课只含一次权益，总次数恒为 1，且不支持每日上限
+            req.setTotalQty(1);
+            req.setDailyLimit(null);
         } else if (TYPE_MONTHLY.equals(type)) {
+            // 通兑月卡在有效期内不限总次数，仅限制每日上限
+            req.setTotalQty(0);
             if (req.getDailyLimit() == null || req.getDailyLimit() <= 0) {
                 throw ErrorCode.ASSET_PRODUCT_INVALID.exception("通兑月卡必须设置每日上限（> 0）");
             }
@@ -118,11 +144,15 @@ public class AssetProductServiceImpl implements AssetProductService {
             if (req.getTotalQty() == null || req.getTotalQty() <= 0) {
                 throw ErrorCode.ASSET_PRODUCT_INVALID.exception("次卡总次数必须大于 0");
             }
+            req.setDailyLimit(null);
         } else {
             throw ErrorCode.ASSET_PRODUCT_INVALID.exception("不支持的商品类型：" + type);
         }
         if (req.getValidDays() == null || req.getValidDays() < 0) {
             throw ErrorCode.ASSET_PRODUCT_INVALID.exception("有效天数不能小于 0");
+        }
+        if (StringUtils.isBlank(req.getStatus())) {
+            req.setStatus("ON_SALE");
         }
     }
 

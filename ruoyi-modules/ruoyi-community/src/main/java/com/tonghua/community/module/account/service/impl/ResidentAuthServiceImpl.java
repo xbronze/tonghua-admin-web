@@ -7,10 +7,15 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.dromara.common.core.exception.ServiceException;
 import org.dromara.common.core.utils.StringUtils;
+import org.dromara.system.domain.SysOssExt;
+import org.dromara.system.domain.vo.SysOssVo;
+import org.dromara.system.service.ISysOssService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.account.api.dto.AccountSelfRegisterReq;
@@ -27,6 +32,7 @@ import com.tonghua.community.module.account.mapper.AccountMapper;
 import com.tonghua.community.module.account.mapper.CommunityMapper;
 import com.tonghua.community.module.account.service.AccountService;
 import com.tonghua.community.module.account.service.ResidentAuthService;
+import com.tonghua.community.module.trade.service.TradeBizService;
 
 import java.io.IOException;
 import java.net.URI;
@@ -55,6 +61,8 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
     private final AccountMapper accountMapper;
     private final CommunityMapper communityMapper;
     private final AccountService accountService;
+    private final TradeBizService tradeBizService;
+    private final ISysOssService ossService;
 
     /**
      * 小程序 appid（未配置时微信登录不可用）
@@ -100,6 +108,8 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         if (account == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        handleInvite(account.getId(), req.getInviteCode());
+        tradeBizService.issueNewUserCoupons(account.getId());
         return doLogin(account);
     }
 
@@ -141,7 +151,39 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         if (account == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        handleInvite(account.getId(), req.getInviteCode());
+        tradeBizService.issueNewUserCoupons(account.getId());
         return doLogin(account);
+    }
+
+    /**
+     * 处理邀请关系，并给邀请人发放邀请奖励券。
+     *
+     * @param accountId  新注册账号
+     * @param inviteCode 邀请码（邀请人账号 ID）
+     */
+    private void handleInvite(Long accountId, String inviteCode) {
+        if (StringUtils.isBlank(inviteCode)) {
+            return;
+        }
+        Long inviterId;
+        try {
+            inviterId = Long.valueOf(inviteCode.trim());
+        } catch (NumberFormatException ex) {
+            throw ErrorCode.INVITE_CODE_INVALID.exception();
+        }
+        if (inviterId.equals(accountId)) {
+            throw ErrorCode.INVITE_CODE_INVALID.exception();
+        }
+        Account inviter = accountMapper.selectById(inviterId);
+        if (inviter == null || !STATUS_ENABLED.equals(inviter.getStatus())) {
+            throw ErrorCode.INVITE_CODE_INVALID.exception();
+        }
+        Account update = new Account();
+        update.setId(accountId);
+        update.setInviterId(inviterId);
+        accountMapper.updateById(update);
+        tradeBizService.issueInviteCoupons(inviterId, accountId);
     }
 
     @Override
@@ -182,6 +224,34 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         Account update = new Account();
         update.setId(accountId);
         update.setRealName(req.getRealName().trim());
+        accountMapper.updateById(update);
+        Account account = accountMapper.selectById(accountId);
+        if (account == null) {
+            throw ErrorCode.DATA_NOT_FOUND.exception();
+        }
+        return buildVo(account);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ResidentLoginVO updateAvatar(MultipartFile file) {
+        Long accountId = ResidentLoginHelper.requireAccountId();
+        if (file == null || file.isEmpty()) {
+            throw new ServiceException("头像文件不能为空");
+        }
+        if (file.getSize() > 5 * 1024 * 1024) {
+            throw new ServiceException("头像大小不能超过 5MB");
+        }
+        String contentType = file.getContentType();
+        if (contentType == null || !contentType.startsWith("image/")) {
+            throw new ServiceException("仅支持上传图片文件");
+        }
+        SysOssExt ossExt = new SysOssExt();
+        ossExt.setBizType("user-cover");
+        SysOssVo oss = ossService.upload(file, ossExt);
+        Account update = new Account();
+        update.setId(accountId);
+        update.setAvatarUrl(oss.getUrl());
         accountMapper.updateById(update);
         Account account = accountMapper.selectById(accountId);
         if (account == null) {
@@ -246,6 +316,7 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         vo.setAccountId(account.getId());
         vo.setPhone(account.getPhone());
         vo.setRealName(account.getRealName());
+        vo.setAvatarUrl(account.getAvatarUrl());
         vo.setCommunityId(account.getCommunityId());
         vo.setStatus(account.getStatus());
         vo.setWechatBound(StringUtils.isNotBlank(account.getOpenid())

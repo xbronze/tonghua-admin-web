@@ -26,6 +26,10 @@ import com.tonghua.community.module.account.mapper.AccountRoleMapper;
 import com.tonghua.community.module.account.mapper.CommunityMapper;
 import com.tonghua.community.module.account.mapper.TeacherMapper;
 import com.tonghua.community.module.account.service.TeacherService;
+import com.tonghua.community.module.catalog.entity.Course;
+import com.tonghua.community.module.catalog.entity.RescheduleApply;
+import com.tonghua.community.module.catalog.mapper.CourseMapper;
+import com.tonghua.community.module.catalog.mapper.RescheduleApplyMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -48,6 +52,8 @@ public class TeacherServiceImpl implements TeacherService {
     private final AccountMapper accountMapper;
     private final AccountRoleMapper accountRoleMapper;
     private final CommunityMapper communityMapper;
+    private final CourseMapper courseMapper;
+    private final RescheduleApplyMapper rescheduleApplyMapper;
 
     @Override
     public PageResult<TeacherVO> page(Long communityId, String keyword, String status, PageQuery pageQuery) {
@@ -163,8 +169,27 @@ public class TeacherServiceImpl implements TeacherService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        assertTeacherUnused(id);
         teacherMapper.deleteById(id);
         syncTeacherRole(id, null);
+    }
+
+    /**
+     * 校验老师无下游引用：课程、调课申请任一关联均禁止删除。
+     *
+     * @param id 老师主键
+     */
+    private void assertTeacherUnused(Long id) {
+        Long courseCount = courseMapper.selectCount(Wrappers.<Course>lambdaQuery()
+            .eq(Course::getTeacherId, id));
+        if (courseCount != null && courseCount > 0) {
+            throw ErrorCode.TEACHER_IN_USE.exception();
+        }
+        Long rescheduleCount = rescheduleApplyMapper.selectCount(Wrappers.<RescheduleApply>lambdaQuery()
+            .eq(RescheduleApply::getTeacherId, id));
+        if (rescheduleCount != null && rescheduleCount > 0) {
+            throw ErrorCode.TEACHER_IN_USE.exception();
+        }
     }
 
     /**

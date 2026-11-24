@@ -51,6 +51,7 @@ public class ConfigParamServiceImpl implements ConfigParamService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long create(ConfigParamReq req) {
+        checkParamKeyUnique(req.getParamKey(), null);
         ConfigParam entity = MapstructUtils.convert(req, ConfigParam.class);
         entity.setId(null);
         mapper.insert(entity);
@@ -64,9 +65,22 @@ public class ConfigParamServiceImpl implements ConfigParamService {
         if (existing == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        checkParamKeyUnique(req.getParamKey(), req.getId());
         ConfigParam entity = MapstructUtils.convert(req, ConfigParam.class);
         entity.setId(req.getId());
         mapper.updateById(entity);
+    }
+
+    /**
+     * 校验参数键在有效数据内唯一（唯一键已降级为普通索引以兼容逻辑删除重建）。
+     */
+    private void checkParamKeyUnique(String paramKey, Long excludeId) {
+        Long count = mapper.selectCount(Wrappers.<ConfigParam>lambdaQuery()
+            .eq(ConfigParam::getParamKey, paramKey)
+            .ne(excludeId != null, ConfigParam::getId, excludeId));
+        if (count != null && count > 0) {
+            throw ErrorCode.PARAM_KEY_EXISTS.exception();
+        }
     }
 
     @Override
