@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS th_sys_teacher (
   account_id BIGINT UNSIGNED DEFAULT NULL COMMENT '关联账号（老师本人微信账号，外聘教师可为空）',
   name VARCHAR(32) NOT NULL COMMENT '姓名',
   phone VARCHAR(20) DEFAULT NULL COMMENT '手机号',
+  password VARCHAR(100) DEFAULT NULL COMMENT '登录密码（BCrypt 加密；绑定居民账号时以居民账号密码为准）',
   avatar_url VARCHAR(512) DEFAULT NULL COMMENT '头像',
   intro TEXT COMMENT '简介',
   community_id BIGINT UNSIGNED DEFAULT NULL COMMENT '所属社区（外聘教师可为空；绑定居民账号时以账号所在社区为准）',

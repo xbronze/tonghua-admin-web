@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import com.tonghua.community.common.enums.ErrorCode;
 import com.tonghua.community.common.resident.ResidentLoginHelper;
+import com.tonghua.community.common.resident.TeacherLoginHelper;
 import com.tonghua.community.module.account.api.dto.AccountSelfRegisterReq;
 import com.tonghua.community.module.account.api.dto.ResidentLoginReq;
 import com.tonghua.community.module.account.api.dto.ResidentPasswordUpdateReq;
@@ -27,9 +28,16 @@ import com.tonghua.community.module.account.api.dto.WxLoginReq;
 import com.tonghua.community.module.account.api.dto.WxRegisterReq;
 import com.tonghua.community.module.account.api.vo.ResidentLoginVO;
 import com.tonghua.community.module.account.entity.Account;
+import com.tonghua.community.module.account.entity.AccountRole;
 import com.tonghua.community.module.account.entity.Community;
+import com.tonghua.community.module.account.entity.Teacher;
+import com.tonghua.community.module.account.enums.EnableStatus;
+import com.tonghua.community.module.account.enums.RoleCode;
+import com.tonghua.community.module.account.enums.RoleStatus;
 import com.tonghua.community.module.account.mapper.AccountMapper;
+import com.tonghua.community.module.account.mapper.AccountRoleMapper;
 import com.tonghua.community.module.account.mapper.CommunityMapper;
+import com.tonghua.community.module.account.mapper.TeacherMapper;
 import com.tonghua.community.module.account.service.AccountService;
 import com.tonghua.community.module.account.service.ResidentAuthService;
 import com.tonghua.community.module.trade.service.TradeBizService;
@@ -43,6 +51,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 小程序居民端登录服务实现。
@@ -60,6 +70,8 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
 
     private final AccountMapper accountMapper;
     private final CommunityMapper communityMapper;
+    private final AccountRoleMapper accountRoleMapper;
+    private final TeacherMapper teacherMapper;
     private final AccountService accountService;
     private final TradeBizService tradeBizService;
     private final ISysOssService ossService;
@@ -82,11 +94,24 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         Account account = accountMapper.selectOne(Wrappers.<Account>lambdaQuery()
             .eq(Account::getPhone, req.getPhone())
             .last("limit 1"));
-        if (account == null || StringUtils.isBlank(account.getPassword())
-            || !BCrypt.checkpw(req.getPassword(), account.getPassword())) {
+        if (account != null) {
+            // 居民账号存在时以居民账号为准：绑定居民账号的教师登录密码同样以居民账号为准
+            if (StringUtils.isBlank(account.getPassword())
+                || !BCrypt.checkpw(req.getPassword(), account.getPassword())) {
+                throw ErrorCode.LOGIN_FAILED.exception();
+            }
+            return doLogin(account);
+        }
+        // 居民账号不存在时，尝试未绑定居民账号的独立教师账号
+        Teacher teacher = teacherMapper.selectOne(Wrappers.<Teacher>lambdaQuery()
+            .eq(Teacher::getPhone, req.getPhone())
+            .eq(Teacher::getStatus, EnableStatus.ENABLED.name())
+            .isNotNull(Teacher::getPassword)
+            .last("limit 1"));
+        if (teacher == null || !BCrypt.checkpw(req.getPassword(), teacher.getPassword())) {
             throw ErrorCode.LOGIN_FAILED.exception();
         }
-        return doLogin(account);
+        return doTeacherLogin(teacher);
     }
 
     @Override
@@ -189,6 +214,9 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ResidentLoginVO bindWechat(WxLoginReq req) {
+        if (TeacherLoginHelper.currentTeacherId() != null) {
+            throw ErrorCode.TEACHER_WECHAT_BIND_UNSUPPORTED.exception();
+        }
         Long accountId = ResidentLoginHelper.requireAccountId();
         WxSession session = code2Session(req.getCode());
         Account other = findByOpenid(session.openid());
@@ -209,6 +237,14 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
 
     @Override
     public ResidentLoginVO current() {
+        Long teacherId = TeacherLoginHelper.currentTeacherId();
+        if (teacherId != null) {
+            Teacher teacher = teacherMapper.selectById(teacherId);
+            if (teacher == null) {
+                throw ErrorCode.DATA_NOT_FOUND.exception();
+            }
+            return buildTeacherVo(teacher);
+        }
         Long accountId = ResidentLoginHelper.requireAccountId();
         Account account = accountMapper.selectById(accountId);
         if (account == null) {
@@ -220,6 +256,18 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ResidentLoginVO updateProfile(ResidentProfileUpdateReq req) {
+        Long teacherId = TeacherLoginHelper.currentTeacherId();
+        if (teacherId != null) {
+            Teacher update = new Teacher();
+            update.setId(teacherId);
+            update.setName(req.getRealName().trim());
+            teacherMapper.updateById(update);
+            Teacher teacher = teacherMapper.selectById(teacherId);
+            if (teacher == null) {
+                throw ErrorCode.DATA_NOT_FOUND.exception();
+            }
+            return buildTeacherVo(teacher);
+        }
         Long accountId = ResidentLoginHelper.requireAccountId();
         Account update = new Account();
         update.setId(accountId);
@@ -249,6 +297,18 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         SysOssExt ossExt = new SysOssExt();
         ossExt.setBizType("user-cover");
         SysOssVo oss = ossService.upload(file, ossExt);
+        Long teacherId = TeacherLoginHelper.currentTeacherId();
+        if (teacherId != null) {
+            Teacher teacherUpdate = new Teacher();
+            teacherUpdate.setId(teacherId);
+            teacherUpdate.setAvatarUrl(oss.getUrl());
+            teacherMapper.updateById(teacherUpdate);
+            Teacher teacher = teacherMapper.selectById(teacherId);
+            if (teacher == null) {
+                throw ErrorCode.DATA_NOT_FOUND.exception();
+            }
+            return buildTeacherVo(teacher);
+        }
         Account update = new Account();
         update.setId(accountId);
         update.setAvatarUrl(oss.getUrl());
@@ -263,6 +323,19 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void changePassword(ResidentPasswordUpdateReq req) {
+        Long teacherId = TeacherLoginHelper.currentTeacherId();
+        if (teacherId != null) {
+            Teacher teacher = teacherMapper.selectById(teacherId);
+            if (teacher == null || StringUtils.isBlank(teacher.getPassword())
+                || !BCrypt.checkpw(req.getOldPassword(), teacher.getPassword())) {
+                throw ErrorCode.PASSWORD_INCORRECT.exception();
+            }
+            Teacher update = new Teacher();
+            update.setId(teacherId);
+            update.setPassword(BCrypt.hashpw(req.getNewPassword(), BCrypt.gensalt()));
+            teacherMapper.updateById(update);
+            return;
+        }
         Long accountId = ResidentLoginHelper.requireAccountId();
         Account account = accountMapper.selectById(accountId);
         if (account == null) {
@@ -305,6 +378,23 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
     }
 
     /**
+     * 校验教师账号状态并建立教师登录态。
+     *
+     * @param teacher 教师档案
+     * @return 登录结果
+     */
+    private ResidentLoginVO doTeacherLogin(Teacher teacher) {
+        if (!EnableStatus.ENABLED.name().equals(teacher.getStatus())) {
+            throw ErrorCode.ACCOUNT_DISABLED.exception();
+        }
+        TeacherLoginHelper.login(teacher.getId(), teacher.getPhone());
+        ResidentLoginVO vo = buildTeacherVo(teacher);
+        vo.setAccessToken(StpUtil.getTokenValue());
+        vo.setExpireIn(StpUtil.getTokenTimeout());
+        return vo;
+    }
+
+    /**
      * 构造账号信息。
      *
      * @param account 账号
@@ -321,8 +411,41 @@ public class ResidentAuthServiceImpl implements ResidentAuthService {
         vo.setStatus(account.getStatus());
         vo.setWechatBound(StringUtils.isNotBlank(account.getOpenid())
             && !account.getOpenid().startsWith("MANUAL-"));
+        vo.setRoles(accountRoleMapper.selectList(Wrappers.<AccountRole>lambdaQuery()
+                .eq(AccountRole::getAccountId, account.getId())
+                .eq(AccountRole::getStatus, RoleStatus.ACTIVE.name()))
+            .stream()
+            .map(AccountRole::getRoleCode)
+            .distinct()
+            .collect(Collectors.toList()));
         if (account.getCommunityId() != null) {
             Community community = communityMapper.selectById(account.getCommunityId());
+            if (community != null) {
+                vo.setCommunityName(community.getName());
+            }
+        }
+        return vo;
+    }
+
+    /**
+     * 构造独立教师账号信息（未绑定居民账号的教师）。
+     *
+     * @param teacher 教师档案
+     * @return 账号信息
+     */
+    private ResidentLoginVO buildTeacherVo(Teacher teacher) {
+        ResidentLoginVO vo = new ResidentLoginVO();
+        vo.setRegistered(true);
+        vo.setAccountId(teacher.getId());
+        vo.setPhone(teacher.getPhone());
+        vo.setRealName(teacher.getName());
+        vo.setAvatarUrl(teacher.getAvatarUrl());
+        vo.setCommunityId(teacher.getCommunityId());
+        vo.setStatus(teacher.getStatus());
+        vo.setWechatBound(false);
+        vo.setRoles(List.of(RoleCode.TEACHER.name()));
+        if (teacher.getCommunityId() != null) {
+            Community community = communityMapper.selectById(teacher.getCommunityId());
             if (community != null) {
                 vo.setCommunityName(community.getName());
             }

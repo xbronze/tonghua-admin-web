@@ -3,6 +3,7 @@ package com.tonghua.community.module.account.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import cn.hutool.crypto.digest.BCrypt;
 import lombok.RequiredArgsConstructor;
 import org.dromara.common.core.domain.PageResult;
 import org.dromara.common.core.utils.MapstructUtils;
@@ -114,11 +115,16 @@ public class TeacherServiceImpl implements TeacherService {
         entity.setId(null);
         entity.setStatus(StringUtils.isBlank(req.getStatus())
             ? EnableStatus.ENABLED.name() : parseStatus(req.getStatus()).name());
-        // 绑定居民账号时，姓名/手机号/所属社区以账号实名主数据为准
         if (account != null) {
+            // 绑定居民账号：姓名/手机号/所属社区以账号实名主数据为准，密码以居民账号为准
+            entity.setPassword(null);
             entity.setName(account.getRealName());
             entity.setPhone(account.getPhone());
             entity.setCommunityId(account.getCommunityId());
+        } else {
+            // 未绑定的独立教师账号：手机号用于登录需唯一，密码独立设置
+            checkPhoneAvailable(req.getPhone(), null);
+            entity.setPassword(encodePassword(req.getPassword()));
         }
         teacherMapper.insert(entity);
         syncTeacherRole(entity.getId(), req.getAccountId());
@@ -142,9 +148,15 @@ public class TeacherServiceImpl implements TeacherService {
             entity.setStatus(null);
         }
         if (account != null) {
+            // 绑定居民账号：密码以居民账号为准，不单独维护
+            entity.setPassword(null);
             entity.setName(account.getRealName());
             entity.setPhone(account.getPhone());
             entity.setCommunityId(account.getCommunityId());
+        } else {
+            checkPhoneAvailable(req.getPhone(), req.getId());
+            // 密码为空表示不修改（updateById 跳过 null 字段）
+            entity.setPassword(encodePassword(req.getPassword()));
         }
         teacherMapper.updateById(entity);
         syncTeacherRole(req.getId(), req.getAccountId());
@@ -190,6 +202,35 @@ public class TeacherServiceImpl implements TeacherService {
         if (rescheduleCount != null && rescheduleCount > 0) {
             throw ErrorCode.TEACHER_IN_USE.exception();
         }
+    }
+
+    /**
+     * 校验老师手机号在老师档案内唯一（逻辑删除数据由查询自动过滤）。
+     *
+     * @param phone     手机号，为空跳过
+     * @param excludeId 排除的老师主键
+     */
+    private void checkPhoneAvailable(String phone, Long excludeId) {
+        if (StringUtils.isBlank(phone)) {
+            return;
+        }
+        Long count = teacherMapper.selectCount(Wrappers.<Teacher>lambdaQuery()
+            .eq(Teacher::getPhone, phone.trim())
+            .ne(excludeId != null, Teacher::getId, excludeId));
+        if (count != null && count > 0) {
+            throw ErrorCode.PHONE_EXISTS.exception();
+        }
+    }
+
+    /**
+     * 密码加密：入参为空返回 null 表示不修改密码。
+     *
+     * @param password 明文密码
+     * @return BCrypt 密文，未提供返回 null
+     */
+    private String encodePassword(String password) {
+        return StringUtils.isBlank(password)
+            ? null : BCrypt.hashpw(password, BCrypt.gensalt());
     }
 
     /**

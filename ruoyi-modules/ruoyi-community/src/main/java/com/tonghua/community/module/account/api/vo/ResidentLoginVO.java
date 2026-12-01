@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * 居民登录结果。
@@ -70,5 +71,10 @@ public class ResidentLoginVO implements Serializable {
      * 是否已绑定微信
      */
     private Boolean wechatBound;
+
+    /**
+     * 生效中的角色列表：STUDENT/TEACHER/DISTRIBUTOR/OPERATOR/ADMIN
+     */
+    private List<String> roles;
 
 }

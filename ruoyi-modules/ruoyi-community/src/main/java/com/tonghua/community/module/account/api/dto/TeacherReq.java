@@ -45,6 +45,12 @@ public class TeacherReq implements Serializable {
     private String phone;
 
     /**
+     * 登录密码（仅未绑定居民账号的教师可独立设置；传入即重置，空表示不修改）
+     */
+    @Size(max = 64, message = "密码长度不能超过 {max} 个字符")
+    private String password;
+
+    /**
      * 头像
      */
     @Size(max = 512, message = "头像地址不能超过 {max} 个字符")

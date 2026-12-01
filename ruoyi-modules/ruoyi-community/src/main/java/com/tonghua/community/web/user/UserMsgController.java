@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import java.util.Collections;
 import com.tonghua.community.common.resident.ResidentLoginHelper;
 import com.tonghua.community.module.account.entity.Account;
 import com.tonghua.community.module.account.mapper.AccountMapper;
@@ -33,28 +34,39 @@ public class UserMsgController extends BaseController {
 
     /**
      * 我的消息（可见范围：全部/本社区/指定本人），可按类型筛选。
+     *
+     * <p>教师等非居民登录态无居民消息，返回空页而非未登录异常，避免前端 401 拦截清空登录态。</p>
      */
     @GetMapping("/my")
     public R<PageResult<MsgInfoVO>> my(@RequestParam(required = false) String msgType, PageQuery pageQuery) {
-        Long accountId = ResidentLoginHelper.requireAccountId();
+        Long accountId = ResidentLoginHelper.currentAccountId();
+        if (accountId == null) {
+            return R.ok(new PageResult<>(Collections.emptyList(), 0));
+        }
         return R.ok(msgInfoService.userPage(accountId, currentCommunityId(accountId), msgType, pageQuery));
     }
 
     /**
-     * 未读消息数。
+     * 未读消息数。非居民登录态返回 0。
      */
     @GetMapping("/unread")
     public R<Long> unread() {
-        Long accountId = ResidentLoginHelper.requireAccountId();
+        Long accountId = ResidentLoginHelper.currentAccountId();
+        if (accountId == null) {
+            return R.ok(0L);
+        }
         return R.ok(msgInfoService.unread(accountId, currentCommunityId(accountId)));
     }
 
     /**
-     * 首页跑马灯重要信息。
+     * 首页跑马灯重要信息。非居民登录态按无社区查询（仅全员范围可见）。
      */
     @GetMapping("/important")
     public R<MsgInfoVO> important() {
-        Long accountId = ResidentLoginHelper.requireAccountId();
+        Long accountId = ResidentLoginHelper.currentAccountId();
+        if (accountId == null) {
+            return R.ok(msgInfoService.importantForUser(null));
+        }
         return R.ok(msgInfoService.importantForUser(currentCommunityId(accountId)));
     }
 

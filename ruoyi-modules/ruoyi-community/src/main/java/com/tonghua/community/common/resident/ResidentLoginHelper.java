@@ -3,6 +3,7 @@ package com.tonghua.community.common.resident;
 import cn.dev33.satoken.exception.NotLoginException;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.stp.parameter.SaLoginParameter;
+import com.tonghua.community.common.enums.ErrorCode;
 
 /**
  * 小程序居民登录态助手。
@@ -69,15 +70,29 @@ public final class ResidentLoginHelper {
     /**
      * 获取当前登录的居民账号主键，未登录时抛出未登录异常。
      *
+     * <p>教师 token 已登录但非居民身份：抛业务异常（非 401），避免前端 401 拦截清空登录态。</p>
+     *
      * @return 账号主键
      */
     public static Long requireAccountId() {
         Long accountId = currentAccountId();
         if (accountId == null) {
+            if (isTeacherToken()) {
+                throw ErrorCode.TEACHER_ONLY_FEATURE.exception();
+            }
             throw NotLoginException.newInstance(StpUtil.getLoginType(), "-100",
                 "未登录或登录已失效", StpUtil.getTokenValue());
         }
         return accountId;
+    }
+
+    /**
+     * 当前请求是否携带教师登录 token。
+     *
+     * @return 是否为教师 token
+     */
+    private static boolean isTeacherToken() {
+        return StpUtil.isLogin() && StpUtil.getLoginIdAsString().startsWith(TeacherLoginHelper.LOGIN_ID_PREFIX);
     }
 
     /**

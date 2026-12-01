@@ -34,6 +34,11 @@ public class Teacher extends ThBaseEntity {
     private String phone;
 
     /**
+     * 登录密码（BCrypt 加密；绑定居民账号时以居民账号密码为准）
+     */
+    private String password;
+
+    /**
      * 头像
      */
     private String avatarUrl;

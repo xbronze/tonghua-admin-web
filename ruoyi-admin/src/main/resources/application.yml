@@ -114,6 +114,8 @@ security:
     - /api/snail/chat/**
     # 小程序居民端接口：由社区模块 ResidentAuthInterceptor 独立鉴权
     - /api/user/**
+    # 小程序教师端接口：由社区模块教师门户服务自行校验教师登录态或居民绑定关系
+    - /api/teacher/**
 
 # MyBatisPlus配置
 # https://baomidou.com/config/

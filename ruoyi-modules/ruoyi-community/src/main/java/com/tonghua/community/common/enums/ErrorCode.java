@@ -55,6 +55,8 @@ public enum ErrorCode {
     INVITE_CODE_INVALID(20028, "邀请码无效"),
     COMMUNITY_HAS_BIZ_DATA(20029, "社区下仍存在课程、场地等业务数据，不可删除"),
     PARAM_KEY_EXISTS(20030, "参数键已存在"),
+    TEACHER_WECHAT_BIND_UNSUPPORTED(20031, "教师账号暂不支持绑定微信"),
+    TEACHER_ONLY_FEATURE(20032, "该功能仅对居民账号开放"),
 
     COURSE_NOT_AVAILABLE(30001, "课程不存在或已下架"),
     SESSION_NOT_BOOKABLE(30002, "该课次不可预约"),
