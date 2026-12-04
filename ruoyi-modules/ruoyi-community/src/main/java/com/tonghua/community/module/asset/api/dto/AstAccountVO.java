@@ -32,6 +32,11 @@ public class AstAccountVO implements Serializable {
     private Long accountId;
 
     /**
+     * 持有账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 类型：CARD/MONTHLY/SINGLE
      */
     private String assetType;

@@ -44,6 +44,11 @@ public class BookingVO implements Serializable {
     private Long accountId;
 
     /**
+     * 账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 时段/课次
      */
     private Long sessionId;

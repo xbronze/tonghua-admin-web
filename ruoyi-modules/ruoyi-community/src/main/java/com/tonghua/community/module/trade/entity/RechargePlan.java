@@ -31,7 +31,7 @@ public class RechargePlan extends ThBaseEntity {
     private Long giftBalance;
 
     /**
-     * 赠送券模板 ID 数组
+     * 赠送券模板 ID（逗号分隔）
      */
     private String giftCouponIds;
 

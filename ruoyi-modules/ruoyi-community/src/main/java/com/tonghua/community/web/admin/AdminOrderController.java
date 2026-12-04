@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.tonghua.community.module.trade.api.dto.OrderReq;
 import com.tonghua.community.module.trade.api.dto.OrderVO;
 import com.tonghua.community.module.trade.service.OrderService;
+import com.tonghua.community.module.trade.service.TradeBizService;
 
 /**
  * 后台统一订单管理。
@@ -33,6 +34,7 @@ import com.tonghua.community.module.trade.service.OrderService;
 public class AdminOrderController extends BaseController {
 
     private final OrderService service;
+    private final TradeBizService tradeBizService;
 
     /**
      * 分页查询统一订单。
@@ -57,6 +59,20 @@ public class AdminOrderController extends BaseController {
     @GetMapping("/{id}")
     public R<OrderVO> getInfo(@PathVariable Long id) {
         return R.ok(service.getDetail(id));
+    }
+
+    /**
+     * 管理员取消待支付订单。
+     *
+     * @param id 订单主键
+     * @return 操作结果
+     */
+    @SaCheckPermission("community:order:edit")
+    @Log(title = "订单管理", businessType = BusinessType.UPDATE)
+    @PutMapping("/{id}/cancel")
+    public R<Void> cancel(@PathVariable Long id) {
+        tradeBizService.cancelOrder(id, null);
+        return R.ok();
     }
 
 }

@@ -42,7 +42,7 @@ public class RechargePlanVO implements Serializable {
     private Long giftBalance;
 
     /**
-     * 赠送券模板 ID 数组
+     * 赠送券模板 ID（逗号分隔）
      */
     private String giftCouponIds;
 

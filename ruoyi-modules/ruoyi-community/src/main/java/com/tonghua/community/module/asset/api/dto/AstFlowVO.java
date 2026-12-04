@@ -32,9 +32,24 @@ public class AstFlowVO implements Serializable {
     private Long assetId;
 
     /**
+     * 权益卡类型（展示用，非持久化）
+     */
+    private String assetType;
+
+    /**
+     * 权益卡名称（展示用，非持久化）
+     */
+    private String assetProductName;
+
+    /**
      * 账号
      */
     private Long accountId;
+
+    /**
+     * 账号姓名（展示用，非持久化）
+     */
+    private String accountName;
 
     /**
      * 流水类型
@@ -67,6 +82,11 @@ public class AstFlowVO implements Serializable {
     private Long bizId;
 
     /**
+     * 关联业务单号（预约单号/订单号，展示用，非持久化）
+     */
+    private String bizNo;
+
+    /**
      * 反向流水
      */
     private Long reverseOf;
@@ -75,6 +95,11 @@ public class AstFlowVO implements Serializable {
      * 操作人
      */
     private Long operatorId;
+
+    /**
+     * 操作人姓名（展示用，非持久化）；系统自动触发时为「系统」
+     */
+    private String operatorName;
 
     /**
      * 原因

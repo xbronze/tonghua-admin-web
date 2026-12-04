@@ -32,6 +32,11 @@ public class AstBalanceVO implements Serializable {
     private Long accountId;
 
     /**
+     * 账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 可用余额（分）
      */
     private Long balance;

@@ -38,6 +38,11 @@ public class OrderVO implements Serializable {
     private Long accountId;
 
     /**
+     * 账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 社区
      */
     private Long communityId;
@@ -51,6 +56,11 @@ public class OrderVO implements Serializable {
      * 业务对象 ID
      */
     private Long bizId;
+
+    /**
+     * 商品/班期/档位名称（列表展示用，非持久化）
+     */
+    private String productName;
 
     /**
      * 商品信息快照

@@ -59,7 +59,6 @@ public class AccountServiceImpl implements AccountService {
         Page<AccountVO> page = accountMapper.selectVoPage(pageQuery.build(), lqw);
         List<AccountVO> records = page.getRecords();
         fillCommunityName(records);
-        records.forEach(vo -> vo.setPhone(maskPhone(vo.getPhone())));
         return PageResult.build(records, page.getTotal());
     }
 
@@ -70,7 +69,6 @@ public class AccountServiceImpl implements AccountService {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
         fillCommunityName(List.of(vo));
-        vo.setPhone(maskPhone(vo.getPhone()));
         return vo;
     }
 
@@ -253,16 +251,6 @@ public class AccountServiceImpl implements AccountService {
         Map<Long, String> nameMap = communityMapper.selectByIds(communityIds).stream()
             .collect(Collectors.toMap(Community::getId, Community::getName, (a, b) -> a));
         records.forEach(vo -> vo.setCommunityName(nameMap.get(vo.getCommunityId())));
-    }
-
-    /**
-     * 手机号脱敏。
-     */
-    private String maskPhone(String phone) {
-        if (StringUtils.isBlank(phone) || phone.length() < 7) {
-            return phone;
-        }
-        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
     }
 
     /**

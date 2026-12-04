@@ -11,11 +11,20 @@ import org.dromara.common.mybatis.core.page.PageQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.tonghua.community.common.enums.ErrorCode;
+import com.tonghua.community.module.account.entity.Account;
+import com.tonghua.community.module.account.mapper.AccountMapper;
 import com.tonghua.community.module.asset.api.dto.AstAccountReq;
 import com.tonghua.community.module.asset.api.dto.AstAccountVO;
 import com.tonghua.community.module.asset.entity.AstAccount;
 import com.tonghua.community.module.asset.mapper.AstAccountMapper;
 import com.tonghua.community.module.asset.service.AstAccountService;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 权益账户服务实现。
@@ -27,6 +36,7 @@ import com.tonghua.community.module.asset.service.AstAccountService;
 public class AstAccountServiceImpl implements AstAccountService {
 
     private final AstAccountMapper mapper;
+    private final AccountMapper accountMapper;
 
     @Override
     public PageResult<AstAccountVO> page(AstAccountReq req, PageQuery pageQuery) {
@@ -38,6 +48,7 @@ public class AstAccountServiceImpl implements AstAccountService {
         lqw.like(StringUtils.isNotBlank(req.getSourceOrderNo()), AstAccount::getSourceOrderNo, req.getSourceOrderNo());
         lqw.orderByDesc(AstAccount::getId);
         Page<AstAccountVO> page = mapper.selectVoPage(pageQuery.build(), lqw);
+        fillAccountName(page.getRecords());
         return PageResult.build(page.getRecords(), page.getTotal());
     }
 
@@ -47,7 +58,29 @@ public class AstAccountServiceImpl implements AstAccountService {
         if (vo == null) {
             throw ErrorCode.DATA_NOT_FOUND.exception();
         }
+        fillAccountName(List.of(vo));
         return vo;
+    }
+
+    /**
+     * 批量填充持有账号姓名。
+     *
+     * @param records 权益账户列表
+     */
+    private void fillAccountName(List<AstAccountVO> records) {
+        Set<Long> accountIds = records.stream()
+            .map(AstAccountVO::getAccountId).filter(Objects::nonNull).collect(Collectors.toSet());
+        if (accountIds.isEmpty()) {
+            return;
+        }
+        Map<Long, Account> accountMap = accountMapper.selectByIds(accountIds).stream()
+            .collect(Collectors.toMap(Account::getId, Function.identity(), (a, b) -> a));
+        for (AstAccountVO vo : records) {
+            Account account = accountMap.get(vo.getAccountId());
+            if (account != null) {
+                vo.setAccountName(account.getRealName());
+            }
+        }
     }
 
 }

@@ -47,6 +47,11 @@ public class PaymentRecordVO implements Serializable {
     private Long accountId;
 
     /**
+     * 付款账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 支付金额（分）
      */
     private Long amount;

@@ -32,6 +32,11 @@ public class AstBalanceFlowVO implements Serializable {
     private Long accountId;
 
     /**
+     * 账号姓名（列表展示用，非持久化）
+     */
+    private String accountName;
+
+    /**
      * 流水类型
      */
     private String flowType;
@@ -60,6 +65,11 @@ public class AstBalanceFlowVO implements Serializable {
      * 业务 ID
      */
     private Long bizId;
+
+    /**
+     * 关联业务单号（展示用，非持久化）
+     */
+    private String bizNo;
 
     /**
      * 备注

@@ -576,7 +576,7 @@ CREATE TABLE IF NOT EXISTS th_biz_recharge_plan (
   name VARCHAR(64) NOT NULL COMMENT '档位名称',
   pay_amount BIGINT NOT NULL COMMENT '实付金额（分）',
   gift_balance BIGINT NOT NULL DEFAULT 0 COMMENT '赠送金额（分）',
-  gift_coupon_ids JSON DEFAULT NULL COMMENT '赠送券模板 ID 数组',
+  gift_coupon_ids VARCHAR(255) DEFAULT NULL COMMENT '赠送券模板 ID（逗号分隔）',
   status VARCHAR(16) NOT NULL DEFAULT 'ENABLED' COMMENT '状态：ENABLED/DISABLED',
   sort_no INT NOT NULL DEFAULT 0 COMMENT '排序',
   del_flag TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除：0正常 1已删除',
